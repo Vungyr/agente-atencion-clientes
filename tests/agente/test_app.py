@@ -121,25 +121,33 @@ def test_la_misma_conversacion_con_otro_cliente_no_ve_el_historial(
     assert "777" not in vistos
 
 
+class ErrorDelProveedor(Exception):
+    """Como los errores de los SDK de los proveedores, que no heredan de RuntimeError."""
+
+
+@pytest.mark.parametrize("tipo", [RuntimeError, ErrorDelProveedor])
 def test_un_error_interno_no_muestra_la_credencial(
-    cliente_reservas: ClienteReservas, reloj: Reloj, caplog: pytest.LogCaptureFixture
+    cliente_reservas: ClienteReservas,
+    reloj: Reloj,
+    caplog: pytest.LogCaptureFixture,
+    tipo: type[Exception],
 ) -> None:
     def fallar(_: object) -> object:
-        raise RuntimeError(f"Error de autenticación con la clave {CLAVE}")
+        raise tipo(f"Error de autenticación con la clave {CLAVE}")
 
     modelo = ModeloFalso(respuestas=[fallar])
     grafo = construir_grafo(modelo, crear_herramientas(cliente_reservas), InMemorySaver(), reloj)
-    http = TestClient(
-        crear_app(grafo=grafo, limitador=LimitadorEnMemoria(), reloj=reloj),
-        raise_server_exceptions=False,
-    )
+    # Con raise_server_exceptions activo, una excepción que escapa de la ruta haría
+    # fallar la prueba: así se comprueba que no llega al servidor, que la registraría
+    # completa, con el texto del proveedor incluido.
+    http = TestClient(crear_app(grafo=grafo, limitador=LimitadorEnMemoria(), reloj=reloj))
     with caplog.at_level(logging.DEBUG):
         respuesta = chat(http, "ana", "hola")
     assert respuesta.status_code == 500
     assert_error(respuesta.json(), "error_interno")
     assert CLAVE not in respuesta.text
     assert CLAVE not in caplog.text
-    assert "RuntimeError" in caplog.text
+    assert tipo.__name__ in caplog.text
 
 
 def test_iniciar_sin_credencial_termina_y_nombra_la_variable(

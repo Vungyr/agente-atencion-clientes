@@ -49,6 +49,13 @@ def _error(codigo: str, mensaje: str, estado_http: int) -> JSONResponse:
     )
 
 
+def _error_interno(error: Exception) -> JSONResponse:
+    # Solo el tipo de error: el texto puede traer datos del proveedor del modelo,
+    # como parte de la credencial.
+    registro.error("Error inesperado al responder: %s", type(error).__name__)
+    return _error("error_interno", "No pudimos responder en este momento.", 500)
+
+
 def crear_app(
     grafo: Grafo | None = None,
     limitador: Limitador | None = None,
@@ -71,9 +78,7 @@ def crear_app(
 
     @app.exception_handler(Exception)
     async def manejar_inesperado(_: Request, error: Exception) -> JSONResponse:
-        # Solo el tipo de error: el texto puede traer datos del proveedor del modelo.
-        registro.error("Error inesperado al responder: %s", type(error).__name__)
-        return _error("error_interno", "No pudimos responder en este momento.", 500)
+        return _error_interno(error)
 
     @app.get("/salud")
     def salud() -> dict[str, str]:
@@ -98,7 +103,13 @@ def crear_app(
                 429,
             )
         grafo_activo: Grafo = request.app.state.grafo
-        texto = responder(grafo_activo, pedido.cliente_id, pedido.conversacion_id, pedido.mensaje)
+        try:
+            texto = responder(
+                grafo_activo, pedido.cliente_id, pedido.conversacion_id, pedido.mensaje
+            )
+        except Exception as error:
+            # Se resuelve acá: si llega al servidor, este registra la excepción completa.
+            return _error_interno(error)
         return RespuestaDeChat(respuesta=texto)
 
     if CARPETA_ESTATICA.is_dir():

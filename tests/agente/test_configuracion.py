@@ -1,10 +1,17 @@
 """Validación del .env y fábrica del modelo."""
 
 import dataclasses
+from pathlib import Path
+from typing import Any
 
 import pytest
 
-from agente.configuracion import ErrorDeConfiguracion, cargar_configuracion
+from agente.configuracion import (
+    MODELO_POR_DEFECTO,
+    VARIABLE_DE_CREDENCIAL,
+    ErrorDeConfiguracion,
+    cargar_configuracion,
+)
 from agente.modelo import crear_modelo
 
 CLAVE_FALSA = "sk-prueba-0123456789-no-es-real"
@@ -161,3 +168,42 @@ def test_el_error_de_proveedor_no_muestra_ninguna_clave() -> None:
             }
         )
     assert CLAVE_FALSA not in str(error.value)
+
+
+def _leer_env_example() -> dict[str, str]:
+    ruta = Path(__file__).parents[2] / ".env.example"
+    valores: dict[str, str] = {}
+    for linea in ruta.read_text(encoding="utf-8").splitlines():
+        linea = linea.strip()
+        if linea and not linea.startswith("#"):
+            nombre, _, valor = linea.partition("=")
+            valores[nombre.strip()] = valor
+    return valores
+
+
+class EntornoEspia(dict[str, str]):
+    """Anota cada variable que lee la configuración."""
+
+    def __init__(self, valores: dict[str, str]) -> None:
+        super().__init__(valores)
+        self.leidas: set[str] = set()
+
+    def get(self, clave: str, defecto: Any = None) -> Any:
+        self.leidas.add(clave)
+        return super().get(clave, defecto)
+
+
+def test_el_env_example_sin_completar_pide_la_credencial() -> None:
+    with pytest.raises(ErrorDeConfiguracion) as error:
+        cargar_configuracion(_leer_env_example())
+    assert error.value.variable == "OPENAI_API_KEY"
+
+
+def test_el_env_example_tiene_todas_las_variables_que_se_leen() -> None:
+    ejemplo = _leer_env_example()
+    for proveedor, variable in VARIABLE_DE_CREDENCIAL.items():
+        entorno = EntornoEspia({**ejemplo, "LLM_PROVIDER": proveedor, variable: "clave-falsa"})
+        config = cargar_configuracion(entorno)
+        assert config.modelo == MODELO_POR_DEFECTO[proveedor]
+        # RESERVAS_URL y REDIS_URL las fija docker-compose.yml, no el .env.
+        assert entorno.leidas - {"RESERVAS_URL", "REDIS_URL"} <= set(ejemplo)

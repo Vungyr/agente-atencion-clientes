@@ -7,6 +7,7 @@ timestamp: 2026-12-03T00:20:00Z
 topic: sdd
 slug: consultas-y-cambio-de-devolucion
 status: clarified
+branch: main
 ---
 
 # Spec — Consultas y cambio de fecha de devolución

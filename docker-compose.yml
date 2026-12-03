@@ -1,0 +1,53 @@
+name: agente-atencion-clientes
+
+x-imagen: &imagen
+  build: .
+  image: agente-atencion-clientes:local
+  # Reconstruye en cada `up` (usa la caché), así un cambio de código no queda afuera.
+  pull_policy: build
+
+x-salud: &salud
+  interval: 5s
+  timeout: 3s
+  retries: 10
+  start_period: 10s
+
+services:
+  redis:
+    image: redis:8.12.0
+    restart: unless-stopped
+    healthcheck:
+      <<: *salud
+      test: ["CMD", "redis-cli", "ping"]
+
+  reservas:
+    <<: *imagen
+    command: ["uvicorn", "reservas.app:crear_app", "--factory", "--host", "0.0.0.0", "--port", "8001"]
+    restart: unless-stopped
+    environment:
+      TZ: America/Argentina/Buenos_Aires
+    healthcheck:
+      <<: *salud
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/salud', timeout=2)"]
+
+  agente:
+    <<: *imagen
+    command: ["python", "-m", "agente"]
+    # Si falta el .env, el agente arranca igual y termina con un mensaje que nombra la variable.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: America/Argentina/Buenos_Aires
+      RESERVAS_URL: http://reservas:8001
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+      reservas:
+        condition: service_healthy
+    healthcheck:
+      <<: *salud
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/salud', timeout=2)"]
