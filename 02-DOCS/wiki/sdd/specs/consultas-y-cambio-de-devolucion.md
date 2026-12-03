@@ -63,7 +63,7 @@ Las fechas de los datos de prueba se definen respecto del día en que se levanta
 ## Qué podrá hacer el usuario
 
 - Ingresar con una de las cuatro cuentas de prueba y salir para entrar con otra en cualquier momento.
-- Ver, junto al chat, sus reservas y el registro de pasos del agente: qué herramientas usó y qué respondió el sistema de reservas.
+- Ver, junto al chat, sus reservas y el registro de pasos del agente: qué herramientas usó, qué respondió el sistema de reservas y, por cada mensaje, las llamadas al modelo, los tokens y el tiempo de respuesta.
 - Preguntar, en lenguaje natural y en castellano, por el estado de sus reservas, la disponibilidad para unas fechas y una categoría, el precio de un alquiler y las políticas de la empresa.
 - Pedir que se cambie la fecha de devolución de una reserva propia en curso o próxima, tanto para extenderla como para adelantarla, y confirmar o rechazar el cambio propuesto.
 
@@ -183,3 +183,4 @@ Respuestas en castellano con datos que coinciden con los datos de prueba del cli
 | 2026-12-02 | El tope de 7 días se mide contra la fecha de devolución original y suma todos los cambios, decisión del responsable tras la revisión de T007 a T010. |
 | 2026-12-02 | Correcciones del análisis de consistencia, aprobadas por el responsable: vencimiento de la propuesta a los 15 minutos, segunda reserva de Bruno, verificación manual de los criterios 16 y 21. |
 | 2026-12-03 | Cambios aprobados por el responsable durante la implementación: ingreso con cuentas de prueba y cookie de sesión en lugar del selector de cliente, y consola con el registro de pasos del agente. Se aclara que una propuesta rechazada no se puede confirmar después. |
+| 2026-12-03 | El registro del agente muestra, por cada mensaje y para toda la conversación, las llamadas al modelo, los tokens de entrada y de salida y el tiempo de respuesta. |

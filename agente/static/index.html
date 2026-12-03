@@ -86,7 +86,7 @@
             <li>Responder a un choque, un robo o un daño con los pasos a seguir.</li>
           </ul>
           <p class="vacio__limite">No crea ni cancela reservas, no cobra y no muestra datos de otros clientes. Las reglas las aplica el sistema de reservas, no el modelo.</p>
-          <p class="vacio__limite">Elija un ejemplo de la izquierda o escriba su propia consulta. A la derecha va a ver cada herramienta que usó el agente.</p>
+          <p class="vacio__limite">Elija un ejemplo de la izquierda o escriba su propia consulta. A la derecha va a ver cada herramienta que usó el agente, los tokens y el tiempo de cada respuesta.</p>
         </div>
         <ol id="mensajes" class="mensajes__lista" role="log" aria-live="polite" aria-label="Mensajes"></ol>
       </div>
@@ -109,8 +109,12 @@
         <h2 id="titulo-registro">Registro del agente</h2>
         <button type="button" id="cerrar-registro" class="tecla tecla--chica registro__cerrar">Cerrar</button>
       </div>
-      <p class="registro__nota">Cada herramienta que usó, lo que pidió y lo que respondió el sistema de reservas.</p>
-      <p id="registro-vacio" class="registro__vacio">Todavía no usó ninguna herramienta en esta conversación.</p>
+      <p class="registro__nota">Por cada mensaje, las llamadas al modelo, los tokens y el tiempo de respuesta. Debajo, cada herramienta que usó y lo que respondió el sistema de reservas.</p>
+      <p id="registro-vacio" class="registro__vacio">Todavía no hay mensajes en esta conversación.</p>
+      <section id="registro-total" class="registro__total" aria-labelledby="titulo-total" hidden>
+        <h3 id="titulo-total">Toda la conversación</h3>
+        <div id="uso-total"></div>
+      </section>
       <ol id="turnos" class="turnos"></ol>
     </aside>
   </div>

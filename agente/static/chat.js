@@ -101,6 +101,8 @@ const el = {
   abrirRegistro: $("abrir-registro"),
   cerrarRegistro: $("cerrar-registro"),
   contador: $("contador-pasos"),
+  registroTotal: $("registro-total"),
+  usoTotal: $("uso-total"),
 };
 
 let sesion = null;
@@ -111,6 +113,7 @@ let mensajeSinEnviar = null;
 let conversacionId = "";
 let pedidoEnCurso = null;
 let totalDePasos = 0;
+let usoTotal = usoVacio();
 let claveDePrueba = "demo";
 
 // ---------- utilidades ----------
@@ -120,6 +123,36 @@ function crear(etiqueta, clase, texto) {
   if (clase) nodo.className = clase;
   if (texto !== undefined) nodo.textContent = texto;
   return nodo;
+}
+
+const NUMERO = new Intl.NumberFormat("es-AR");
+const SEGUNDOS = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function usoVacio() {
+  return { llamadas_al_modelo: 0, tokens_entrada: 0, tokens_salida: 0, segundos: 0 };
+}
+
+// Lo que costó la conversación: llamadas al modelo, tokens y tiempo.
+function listaDeUso(uso) {
+  const filas = [
+    ["Llamadas al modelo", NUMERO.format(uso.llamadas_al_modelo)],
+    ["Tokens de entrada", NUMERO.format(uso.tokens_entrada)],
+    ["Tokens de salida", NUMERO.format(uso.tokens_salida)],
+    ["Tiempo", `${SEGUNDOS.format(uso.segundos)} s`],
+  ];
+  const dl = crear("dl", "uso");
+  for (const [clave, valor] of filas) dl.append(crear("dt", "", clave), crear("dd", "num", valor));
+  return dl;
+}
+
+// Lo mismo para un mensaje, en una línea.
+function lineaDeUso(uso) {
+  const llamadas = uso.llamadas_al_modelo;
+  const texto =
+    `${NUMERO.format(llamadas)} ${llamadas === 1 ? "llamada" : "llamadas"} al modelo, ` +
+    `${NUMERO.format(uso.tokens_entrada)} tokens de entrada y ${NUMERO.format(uso.tokens_salida)} de salida, ` +
+    `${SEGUNDOS.format(uso.segundos)} s.`;
+  return crear("p", "turno__uso num", texto);
 }
 
 function icono(nombre) {
@@ -418,6 +451,9 @@ function empezarConversacion() {
   el.registroVacio.hidden = false;
   totalDePasos = 0;
   el.contador.textContent = "0";
+  usoTotal = usoVacio();
+  el.usoTotal.replaceChildren();
+  el.registroTotal.hidden = true;
   mostrarEscribiendo(false);
   mostrarAviso("");
   el.enviar.disabled = false;
@@ -453,11 +489,24 @@ function cambioAplicado(pasos) {
 
 // ---------- registro del agente ----------
 
-function agregarTurno(mensajeDelCliente, pasos) {
-  if (!pasos.length) return;
+function sumarUso(uso) {
+  for (const clave of Object.keys(usoTotal)) usoTotal[clave] += Number(uso[clave]) || 0;
+  el.usoTotal.replaceChildren(listaDeUso(usoTotal));
+  el.registroTotal.hidden = false;
+}
+
+function agregarTurno(mensajeDelCliente, pasos, uso) {
+  if (!pasos.length && !uso) return;
   const turno = crear("li", "turno");
   const recorte = mensajeDelCliente.length > 90 ? `${mensajeDelCliente.slice(0, 90)}…` : mensajeDelCliente;
   turno.append(crear("p", "turno__mensaje", `Mensaje «${recorte}»`));
+  if (uso) {
+    turno.append(lineaDeUso(uso));
+    sumarUso(uso);
+  }
+  if (!pasos.length) {
+    turno.append(crear("p", "turno__sin-pasos", "Respondió sin usar herramientas."));
+  }
   const lista = crear("ol", "pasos");
   pasos.forEach((paso, indice) => {
     const fallido = paso.herramienta === "confirmar_cambio" && !cambioAplicado([paso]);
@@ -483,7 +532,7 @@ function agregarTurno(mensajeDelCliente, pasos) {
     }
     lista.append(item);
   });
-  turno.append(lista);
+  if (pasos.length) turno.append(lista);
   el.turnos.prepend(turno);
   el.registroVacio.hidden = true;
   totalDePasos += pasos.length;
@@ -563,7 +612,8 @@ async function enviar(texto) {
     } else if (cuerpo.esperando_confirmacion) {
       agregarEstado(mensaje, "pendiente", "Esperando su confirmación. La reserva todavía no cambió.");
     }
-    agregarTurno(texto, pasos);
+    const uso = cuerpo.uso && typeof cuerpo.uso === "object" ? cuerpo.uso : null;
+    agregarTurno(texto, pasos, uso);
   } catch (error) {
     if (vencido) devolverMensaje(MENSAJES_DE_ERROR.demora);
     else if (error.name !== "AbortError") devolverMensaje(MENSAJES_DE_ERROR.red);
