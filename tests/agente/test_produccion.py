@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from agente.__main__ import crear_app_de_produccion
 from agente.configuracion import cargar_configuracion
 from agente.limite import MENSAJES_POR_MINUTO, LimitadorRedis
+from tests.agente.conftest import LOCAL
 
 pytestmark = pytest.mark.redis
 
@@ -32,7 +33,7 @@ def test_la_app_de_produccion_arranca_con_redis() -> None:
             "RESERVAS_URL": "http://localhost:9",
         }
     )
-    with TestClient(crear_app_de_produccion(config)) as http:
+    with TestClient(crear_app_de_produccion(config), base_url=LOCAL) as http:
         assert http.get("/salud").json() == {"estado": "ok"}
         assert len(http.get("/api/cuentas-de-prueba").json()["cuentas"]) == 4
         assert http.app.state.grafo is not None  # type: ignore[attr-defined]

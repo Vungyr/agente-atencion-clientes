@@ -36,6 +36,14 @@ PROPUESTA_NO_MOSTRADA = (
     "La propuesta no llegó a mostrarse al cliente. Hay que volver a proponer el cambio y "
     "esperar su confirmación."
 )
+# Herramientas que cambian la propuesta pendiente: el grafo deja pasar una sola por paso.
+OPERACIONES = frozenset({"proponer_cambio_devolucion", "confirmar_cambio"})
+
+PROPUESTA_DE_OTRO_TURNO = (
+    "La propuesta ya no vale: la confirmación tiene que llegar en el mensaje que sigue a la "
+    "propuesta. Si el cliente todavía quiere el cambio, hay que proponerlo de nuevo y esperar "
+    "su confirmación."
+)
 PROPUESTA_EN_ESTE_TURNO = (
     "La propuesta se presentó en esta misma respuesta. Primero hay que mostrársela al cliente "
     "y esperar que la confirme en un mensaje nuevo."
@@ -132,7 +140,12 @@ def crear_herramientas(reservas: ClienteReservas) -> list[BaseTool]:
             propuesta = reservas.proponer(state["cliente_id"], codigo, nueva_fecha)
         except ErrorReservas as error:
             return _error(error)
-        pendiente = {"id": propuesta["id"], "turno": state.get("turno", 0)}
+        pendiente = {
+            "id": propuesta["id"],
+            "turno": state.get("turno", 0),
+            "codigo": codigo,
+            "nueva_fecha": nueva_fecha,
+        }
         return Command(
             update={
                 "propuesta_pendiente": pendiente,
@@ -146,10 +159,15 @@ def crear_herramientas(reservas: ClienteReservas) -> list[BaseTool]:
         pendiente = state.get("propuesta_pendiente")
         if not pendiente:
             return "No hay ninguna propuesta de cambio pendiente de confirmación."
-        if pendiente["turno"] == state.get("turno", 0):
+        turno = state.get("turno", 0)
+        if pendiente["turno"] == turno:
             return PROPUESTA_EN_ESTE_TURNO
         if not pendiente.get("mostrada"):
             return PROPUESTA_NO_MOSTRADA
+        # La confirmación tiene que ser la respuesta inmediata a la propuesta. Si el cliente la
+        # rechazó o habló de otra cosa, la propuesta ya no vale (CA7).
+        if pendiente["turno"] != turno - 1:
+            return PROPUESTA_DE_OTRO_TURNO
 
         def actualizar(contenido: str, nueva: dict[str, Any] | None) -> Command[Any]:
             return Command(
@@ -168,14 +186,36 @@ def crear_herramientas(reservas: ClienteReservas) -> list[BaseTool]:
                 and isinstance(nueva_propuesta, dict)
                 and isinstance(nueva_propuesta.get("id"), str)
             ):
-                nueva = {"id": nueva_propuesta["id"], "turno": state.get("turno", 0)}
+                nueva = {**pendiente, "id": nueva_propuesta["id"], "turno": turno}
+                nueva.pop("mostrada", None)
                 contenido = (
                     f"El precio cambió y el cambio no se aplicó. Propuesta nueva: "
                     f"{_json(_sin_id(nueva_propuesta))}. Hay que pedir confirmación otra vez."
                 )
                 return actualizar(contenido, nueva)
+            if error.codigo == "propuesta_vencida" and "codigo" in pendiente:
+                return proponer_de_nuevo(state["cliente_id"], dict(pendiente), turno, actualizar)
             return actualizar(_error(error), None)
         return actualizar(_json(reserva), None)
+
+    def proponer_de_nuevo(
+        cliente_id: str,
+        vieja: dict[str, Any],
+        turno: int,
+        actualizar: Callable[[str, dict[str, Any] | None], Command[Any]],
+    ) -> Command[Any]:
+        """Una propuesta vencida no se aplica: se arma otra con el precio vigente."""
+        try:
+            propuesta = reservas.proponer(cliente_id, vieja["codigo"], vieja["nueva_fecha"])
+        except ErrorReservas as error:
+            return actualizar(_error(error), None)
+        nueva = {**vieja, "id": propuesta["id"], "turno": turno}
+        nueva.pop("mostrada", None)
+        contenido = (
+            "La propuesta venció y el cambio no se aplicó. Propuesta nueva con el precio vigente: "
+            f"{_json(_sin_id(propuesta))}. Hay que pedir confirmación otra vez."
+        )
+        return actualizar(contenido, nueva)
 
     @tool(NOMBRE_SINIESTRO)
     def informar_siniestro(hay_heridos: bool) -> str:

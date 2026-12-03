@@ -141,7 +141,9 @@ def test_si_el_precio_cambio_no_aplica_y_devuelve_una_propuesta_nueva(
     assert nueva["nuevo_total"] == 7 * 66_550
     assert reserva(http, "ana", "R-1001") == antes
 
-    assert confirmar(http, "ana", propuesta_id).status_code == 409
+    repetida = confirmar(http, "ana", propuesta_id)
+    assert repetida.status_code == 409
+    assert_error(repetida.json(), "propuesta_usada")
     aplicada = confirmar(http, "ana", nueva["id"])
     assert aplicada.status_code == 200
     assert aplicada.json()["total"] == 7 * 66_550
@@ -343,3 +345,7 @@ def test_acortar_y_volver_a_extender_respeta_la_fecha_original(http: TestClient,
     )
     assert respuesta.status_code == 422
     assert_error(respuesta.json(), "supera_extension")
+    # El tope sigue siendo la fecha original + 7, no la fecha acortada + 7.
+    assert (
+        confirmar(http, "bruno", proponer(http, "bruno", "R-1003", dia(hoy, 40))).status_code == 200
+    )

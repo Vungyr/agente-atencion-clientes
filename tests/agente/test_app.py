@@ -12,7 +12,7 @@ from agente.cliente_reservas import ClienteReservas
 from agente.grafo import construir_grafo
 from agente.herramientas import crear_herramientas
 from agente.limite import MENSAJES_POR_MINUTO, LimitadorEnMemoria
-from tests.agente.conftest import reservas_caidas
+from tests.agente.conftest import LOCAL, reservas_caidas
 from tests.agente.modelo_falso import ModeloFalso, decir, llamar
 
 CLAVE = "sk-prueba-0123456789-no-es-real"
@@ -42,7 +42,8 @@ def http(cliente_reservas: ClienteReservas, modelo: ModeloFalso, reloj: Reloj) -
     return TestClient(
         crear_app(
             grafo=grafo, limitador=LimitadorEnMemoria(), reloj=reloj, reservas=cliente_reservas
-        )
+        ),
+        base_url=LOCAL,
     )
 
 
@@ -151,7 +152,9 @@ def test_una_cookie_de_otra_instancia_no_sirve(
 ) -> None:
     ingresar(http, "ana")
     cookie = http.cookies.get("sesion")
-    otra = TestClient(crear_app(grafo=None, limitador=LimitadorEnMemoria(), reloj=reloj))
+    otra = TestClient(
+        crear_app(grafo=None, limitador=LimitadorEnMemoria(), reloj=reloj), base_url=LOCAL
+    )
     otra.cookies.set("sesion", str(cookie))
     assert otra.get("/api/sesion").json() == {"sesion": None}
 
@@ -248,7 +251,9 @@ def test_un_error_interno_no_muestra_la_credencial(
     # Con raise_server_exceptions activo, una excepción que escapa de la ruta haría
     # fallar la prueba: así se comprueba que no llega al servidor, que la registraría
     # completa, con el texto del proveedor incluido.
-    http = TestClient(crear_app(grafo=grafo, limitador=LimitadorEnMemoria(), reloj=reloj))
+    http = TestClient(
+        crear_app(grafo=grafo, limitador=LimitadorEnMemoria(), reloj=reloj), base_url=LOCAL
+    )
     with caplog.at_level(logging.DEBUG):
         respuesta = chat(http, "ana", "hola")
     assert respuesta.status_code == 500
@@ -295,7 +300,9 @@ def test_el_chat_devuelve_los_pasos_del_agente(
 ) -> None:
     modelo = ModeloFalso(respuestas=[llamar("buscar_reservas"), decir("Tiene dos reservas.")])
     grafo = construir_grafo(modelo, crear_herramientas(cliente_reservas), InMemorySaver(), reloj)
-    http = TestClient(crear_app(grafo=grafo, limitador=LimitadorEnMemoria(), reloj=reloj))
+    http = TestClient(
+        crear_app(grafo=grafo, limitador=LimitadorEnMemoria(), reloj=reloj), base_url=LOCAL
+    )
     cuerpo = chat(http, "bruno", "¿Qué reservas tengo?").json()
     [paso] = cuerpo["pasos"]
     assert paso["herramienta"] == "buscar_reservas" and paso["argumentos"] == {}
@@ -314,7 +321,7 @@ def test_las_reservas_del_panel_con_el_sistema_caido(reloj: Reloj) -> None:
     app = crear_app(
         grafo=None, limitador=LimitadorEnMemoria(), reloj=reloj, reservas=reservas_caidas()
     )
-    http = TestClient(app)
+    http = TestClient(app, base_url=LOCAL)
     ingresar(http, "ana")
     respuesta = http.get("/api/reservas")
     assert respuesta.status_code == 503
@@ -369,3 +376,22 @@ def test_la_cookie_dura_8_horas_y_salir_la_borra_del_navegador(http: TestClient)
     assert "max-age=28800" in ingresar(http, "ana").headers["set-cookie"].lower()
     borrar = http.delete("/api/sesion").headers["set-cookie"].lower()
     assert borrar.startswith("sesion=") and "max-age=0" in borrar
+
+
+@pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "127.0.0.1"])
+def test_acepta_los_hosts_de_la_misma_maquina(http: TestClient, host: str) -> None:
+    assert http.get("/salud", headers={"Host": host}).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["rebind.atacante.example:8000", "0.0.0.0:8000", "192.168.0.10"])
+def test_rechaza_otro_host_para_frenar_el_dns_rebinding(http: TestClient, host: str) -> None:
+    """Con DNS rebinding una página ajena llega al puerto local con su propio Host."""
+    cabeceras = {"Host": host}
+    assert http.get("/api/cuentas-de-prueba", headers=cabeceras).status_code == 400
+    respuesta = http.post(
+        "/api/sesion",
+        json={"usuario": "ana@ejemplo.com", "clave": "demo"},
+        headers=cabeceras,
+    )
+    assert respuesta.status_code == 400
+    assert "set-cookie" not in respuesta.headers

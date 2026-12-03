@@ -1,8 +1,10 @@
 """Grafo del agente con un modelo simulado: turnos, recorte, aislamiento y controles fijos."""
 
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
+from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -12,6 +14,8 @@ from agente.grafo import (
     MAXIMO_DE_MENSAJES,
     MAXIMO_DE_RONDAS,
     RESPUESTA_SIN_CIERRE,
+    Grafo,
+    configuracion_del_hilo,
     construir_grafo,
     ejecutar_turno,
     pasos_del_turno,
@@ -19,8 +23,13 @@ from agente.grafo import (
     responder,
     sanear,
 )
-from agente.herramientas import crear_herramientas
+from agente.herramientas import (
+    PROPUESTA_DE_OTRO_TURNO,
+    PROPUESTA_NO_MOSTRADA,
+    crear_herramientas,
+)
 from agente.seguridad import MENSAJE_SINIESTRO_CON_HERIDOS
+from reservas.app import crear_app as crear_app_de_reservas
 from reservas.base import BaseReservas
 from tests.agente.conftest import HOY
 from tests.agente.modelo_falso import ModeloFalso, decir, llamar
@@ -194,10 +203,6 @@ def test_la_misma_conversacion_con_otro_cliente_empieza_de_cero(
     responder(grafo, "ana", "c1", "Mi código secreto es 777")
     responder(grafo, "diego", "c1", "¿Qué te dije antes?")
     assert "777" not in contenido_total(modelo.llamadas[-1])
-
-
-def test_hoy_es_la_fecha_del_reloj(ahora: datetime) -> None:
-    assert ahora.date() == date(2027, 3, 10)
 
 
 def test_un_bucle_de_herramientas_se_corta_a_las_seis_rondas(
@@ -459,3 +464,260 @@ def test_un_cliente_sin_cuenta_no_se_copia_al_prompt(
     ejecutar_turno(armar(cliente_reservas, modelo, ahora), "id-raro", "c1", "hola")
     sistema = str(modelo.llamadas[0][0].content)
     assert "Cliente de esta conversación: el cliente," in sistema and "id-raro" not in sistema
+
+
+def estado(grafo: Grafo, cliente_id: str, conversacion_id: str) -> dict[str, Any]:
+    return grafo.get_state(configuracion_del_hilo(cliente_id, conversacion_id)).values  # type: ignore[no-any-return]
+
+
+def test_una_propuesta_rechazada_no_se_puede_confirmar_mas_tarde(
+    cliente_reservas: ClienteReservas, base: BaseReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(
+        respuestas=[
+            llamar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}),
+            decir("¿Confirma el cambio?"),
+            decir("Entendido, no hago el cambio."),
+            llamar("cotizar", {"desde": dia(1), "hasta": dia(4), "categoria": "suv"}, id_="2"),
+            decir("Un SUV sale 400.000 pesos."),
+            llamar("confirmar_cambio", id_="3"),
+            decir("No hay nada para confirmar."),
+        ]
+    )
+    grafo = armar(cliente_reservas, modelo, ahora)
+    responder(grafo, "ana", "c1", "¿Puedo devolverlo el 15?")
+    responder(grafo, "ana", "c1", "No.")
+    responder(grafo, "ana", "c1", "¿Y un SUV?")
+    respuesta = ejecutar_turno(grafo, "ana", "c1", "Sí.")
+    assert respuesta.pasos[0].resultado == PROPUESTA_DE_OTRO_TURNO
+    assert not respuesta.esperando_confirmacion
+    assert base.obtener_reserva("ana", "R-1001").devolucion == HOY + timedelta(days=3)  # type: ignore[union-attr]
+
+
+def test_una_propuesta_de_un_turno_fallido_no_se_marca_como_mostrada_despues(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    def fallar(_: list[BaseMessage]) -> AIMessage:
+        raise RuntimeError("el proveedor no respondió")
+
+    modelo = ModeloFalso(
+        respuestas=[
+            llamar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}),
+            fallar,
+            decir("¿En qué lo ayudo?"),
+        ]
+    )
+    grafo = armar(cliente_reservas, modelo, ahora)
+    with pytest.raises(RuntimeError):
+        responder(grafo, "ana", "c1", "¿Puedo devolverlo el 15?")
+    responder(grafo, "ana", "c1", "hola")
+    assert not estado(grafo, "ana", "c1")["propuesta_pendiente"].get("mostrada")
+
+
+def test_dos_propuestas_en_el_mismo_paso_quedan_en_una(
+    cliente_reservas: ClienteReservas, base: BaseReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(
+        respuestas=[
+            AIMessage(
+                content=[
+                    {"type": "text", "text": "Reviso las dos fechas."},
+                    {
+                        "type": "tool_use",
+                        "id": "p1",
+                        "name": "proponer_cambio_devolucion",
+                        "input": {"codigo": "R-1001", "nueva_fecha": dia(5)},
+                    },
+                    {
+                        "type": "tool_use",
+                        "id": "p2",
+                        "name": "proponer_cambio_devolucion",
+                        "input": {"codigo": "R-1001", "nueva_fecha": dia(6)},
+                    },
+                ],
+                tool_calls=[
+                    {
+                        "name": "proponer_cambio_devolucion",
+                        "args": {"codigo": "R-1001", "nueva_fecha": dia(5)},
+                        "id": "p1",
+                    },
+                    {
+                        "name": "proponer_cambio_devolucion",
+                        "args": {"codigo": "R-1001", "nueva_fecha": dia(6)},
+                        "id": "p2",
+                    },
+                ],
+            ),
+            decir("¿Confirma el 15?"),
+        ]
+    )
+    grafo = armar(cliente_reservas, modelo, ahora)
+    respuesta = ejecutar_turno(grafo, "ana", "c1", "¿El 15 o el 16?")
+    assert [p.argumentos["nueva_fecha"] for p in respuesta.pasos] == [dia(5)]
+    assert respuesta.esperando_confirmacion
+    pedido = modelo.llamadas[-1][-2]
+    assert isinstance(pedido, AIMessage)
+    assert [c["id"] for c in pedido.tool_calls] == ["p1"]
+    assert [
+        b["id"] for b in pedido.content if isinstance(b, dict) and b.get("type") == "tool_use"
+    ] == ["p1"]
+    with base.transaccion() as con:
+        assert con.execute("SELECT COUNT(*) FROM propuestas").fetchone()[0] == 1
+
+
+def test_confirmar_y_proponer_en_el_mismo_paso_solo_confirma(
+    cliente_reservas: ClienteReservas, base: BaseReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(
+        respuestas=[
+            llamar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}),
+            decir("¿Confirma?"),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": "confirmar_cambio", "args": {}, "id": "c"},
+                    {
+                        "name": "proponer_cambio_devolucion",
+                        "args": {"codigo": "R-1001", "nueva_fecha": dia(6)},
+                        "id": "p",
+                    },
+                ],
+            ),
+            decir("Listo."),
+        ]
+    )
+    grafo = armar(cliente_reservas, modelo, ahora)
+    responder(grafo, "ana", "c1", "¿Puedo devolverlo el 15?")
+    respuesta = ejecutar_turno(grafo, "ana", "c1", "Sí.")
+    assert respuesta.texto == "Listo."
+    assert [p.herramienta for p in respuesta.pasos] == ["confirmar_cambio"]
+    assert base.obtener_reserva("ana", "R-1001").devolucion == HOY + timedelta(days=5)  # type: ignore[union-attr]
+
+
+def test_una_propuesta_vencida_se_vuelve_a_proponer_con_el_precio_vigente(
+    base: BaseReservas, ahora: datetime
+) -> None:
+    reloj = [ahora]
+    cliente = ClienteReservas(TestClient(crear_app_de_reservas(base=base, reloj=lambda: reloj[0])))
+    modelo = ModeloFalso(
+        respuestas=[
+            llamar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}),
+            decir("¿Confirma?"),
+            llamar("confirmar_cambio", id_="2"),
+            decir("La propuesta venció. ¿Confirma la nueva?"),
+        ]
+    )
+    grafo = construir_grafo(
+        modelo, crear_herramientas(cliente), InMemorySaver(), reloj=lambda: reloj[0]
+    )
+    responder(grafo, "ana", "c1", "¿Puedo devolverlo el 15?")
+    reloj[0] = ahora + timedelta(minutes=16)
+    respuesta = ejecutar_turno(grafo, "ana", "c1", "Sí.")
+    resultado = respuesta.pasos[0].resultado
+    assert resultado.startswith("La propuesta venció y el cambio no se aplicó. Propuesta nueva")
+    assert dia(5) in resultado
+    assert respuesta.esperando_confirmacion
+    assert base.obtener_reserva("ana", "R-1001").devolucion == HOY + timedelta(days=3)  # type: ignore[union-attr]
+    nueva = estado(grafo, "ana", "c1")["propuesta_pendiente"]
+    assert nueva["turno"] == 2 and nueva["codigo"] == "R-1001" and nueva["nueva_fecha"] == dia(5)
+
+
+def test_si_no_se_puede_volver_a_proponer_queda_sin_propuesta(
+    base: BaseReservas, ahora: datetime
+) -> None:
+    reloj = [ahora]
+    cliente = ClienteReservas(TestClient(crear_app_de_reservas(base=base, reloj=lambda: reloj[0])))
+    modelo = ModeloFalso(
+        respuestas=[
+            llamar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}),
+            decir("¿Confirma?"),
+            llamar("confirmar_cambio", id_="2"),
+            decir("Hoy ya no se puede cambiar."),
+        ]
+    )
+    grafo = construir_grafo(
+        modelo, crear_herramientas(cliente), InMemorySaver(), reloj=lambda: reloj[0]
+    )
+    responder(grafo, "ana", "c1", "¿Puedo devolverlo el 15?")
+    reloj[0] = ahora + timedelta(minutes=16)
+    for _ in range(3):
+        base.registrar_cambio("R-1001", reloj[0])
+    respuesta = ejecutar_turno(grafo, "ana", "c1", "Sí.")
+    assert "(limite_diario_alcanzado)" in respuesta.pasos[0].resultado
+    assert not respuesta.esperando_confirmacion
+    assert estado(grafo, "ana", "c1")["propuesta_pendiente"] is None
+
+
+def test_con_openai_tambien_se_descarta_el_bloque_de_la_llamada_sobrante(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(
+        respuestas=[
+            AIMessage(
+                content=[
+                    {
+                        "type": "function_call",
+                        "id": "fc_1",
+                        "call_id": "call_1",
+                        "name": "proponer_cambio_devolucion",
+                        "arguments": "{}",
+                    },
+                    {
+                        "type": "function_call",
+                        "id": "fc_2",
+                        "call_id": "call_2",
+                        "name": "proponer_cambio_devolucion",
+                        "arguments": "{}",
+                    },
+                ],
+                tool_calls=[
+                    {
+                        "name": "proponer_cambio_devolucion",
+                        "args": {"codigo": "R-1001", "nueva_fecha": dia(5)},
+                        "id": "call_1",
+                    },
+                    {
+                        "name": "proponer_cambio_devolucion",
+                        "args": {"codigo": "R-1001", "nueva_fecha": dia(6)},
+                        "id": "call_2",
+                    },
+                ],
+            ),
+            decir("¿Confirma el 15?"),
+        ]
+    )
+    grafo = armar(cliente_reservas, modelo, ahora)
+    responder(grafo, "ana", "c1", "¿El 15 o el 16?")
+    pedido = modelo.llamadas[-1][-2]
+    assert isinstance(pedido, AIMessage) and isinstance(pedido.content, list)
+    assert [b["call_id"] for b in pedido.content if isinstance(b, dict)] == ["call_1"]
+
+
+def test_una_propuesta_renovada_por_vencimiento_hay_que_mostrarla_antes_de_confirmar(
+    base: BaseReservas, ahora: datetime
+) -> None:
+    def fallar(_: list[BaseMessage]) -> AIMessage:
+        raise RuntimeError("el proveedor no respondió")
+
+    reloj = [ahora]
+    cliente = ClienteReservas(TestClient(crear_app_de_reservas(base=base, reloj=lambda: reloj[0])))
+    modelo = ModeloFalso(
+        respuestas=[
+            llamar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}),
+            decir("¿Confirma?"),
+            llamar("confirmar_cambio", id_="2"),
+            fallar,
+            llamar("confirmar_cambio", id_="3"),
+            decir("Primero le muestro la propuesta nueva."),
+        ]
+    )
+    grafo = construir_grafo(
+        modelo, crear_herramientas(cliente), InMemorySaver(), reloj=lambda: reloj[0]
+    )
+    responder(grafo, "ana", "c1", "¿Puedo devolverlo el 15?")
+    reloj[0] = ahora + timedelta(minutes=16)
+    with pytest.raises(RuntimeError):
+        responder(grafo, "ana", "c1", "Sí.")
+    respuesta = ejecutar_turno(grafo, "ana", "c1", "Sí.")
+    assert respuesta.pasos[0].resultado == PROPUESTA_NO_MOSTRADA
+    assert base.obtener_reserva("ana", "R-1001").devolucion == HOY + timedelta(days=3)  # type: ignore[union-attr]

@@ -12,6 +12,10 @@ class PropuestaPendiente(TypedDict):
     # Pasa a True cuando el turno en que se creó termina con una respuesta al cliente.
     # Sin eso no se puede confirmar: el cliente nunca vio la propuesta.
     mostrada: NotRequired[bool]
+    # Reserva y fecha pedidas, para volver a proponer con el precio vigente si la propuesta
+    # vence antes de que el cliente confirme.
+    codigo: NotRequired[str]
+    nueva_fecha: NotRequired[str]
 
 
 class EstadoConversacion(TypedDict):

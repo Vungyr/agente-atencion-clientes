@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from agente.cliente_reservas import ClienteReservas, ErrorReservas
 from agente.grafo import Grafo, ejecutar_turno
@@ -33,6 +34,10 @@ registro = logging.getLogger("agente")
 CARPETA_ESTATICA = Path(__file__).parent / "static"
 
 # Todo sale del mismo origen; el favicon vacío es un data: URL. Nadie puede embeber la página.
+# La demo solo se abre desde la misma máquina. Rechazar cualquier otro encabezado Host evita
+# que una página ajena use DNS rebinding para entrar con la clave pública y gastar el modelo.
+HOSTS_PERMITIDOS = ("localhost", "127.0.0.1")
+
 POLITICA_DE_CONTENIDO = (
     "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
     "form-action 'self'; frame-ancestors 'none'"
@@ -103,11 +108,13 @@ def crear_app(
     ciclo_de_vida: CicloDeVida | None = None,
     reservas: ClienteReservas | None = None,
     sesiones: Sesiones | None = None,
+    hosts_permitidos: tuple[str, ...] = HOSTS_PERMITIDOS,
 ) -> FastAPI:
     """Crea la app. En producción el grafo, el limitador y el cliente de reservas los arma
     `ciclo_de_vida`."""
     reloj_activo: Reloj = reloj or (lambda: datetime.now(ZONA_HORARIA))
     app = FastAPI(title="Agente de atención al cliente", lifespan=ciclo_de_vida)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(hosts_permitidos))
     app.state.grafo = grafo
     app.state.limitador = limitador
     app.state.reservas = reservas

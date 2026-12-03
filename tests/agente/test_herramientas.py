@@ -1,7 +1,7 @@
 """Herramientas del agente contra la API de reservas real, en el mismo proceso."""
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -12,7 +12,7 @@ from langgraph.prebuilt import ToolNode
 
 from agente.cliente_reservas import ClienteReservas, ErrorReservas
 from agente.estado import EstadoConversacion
-from agente.herramientas import crear_herramientas
+from agente.herramientas import PROPUESTA_DE_OTRO_TURNO, crear_herramientas
 from agente.politicas import POLITICAS
 from agente.seguridad import MENSAJE_SINIESTRO_CON_HERIDOS, MENSAJE_SINIESTRO_SIN_HERIDOS
 from reservas.base import BaseReservas
@@ -128,6 +128,7 @@ def test_proponer_guarda_la_propuesta_pendiente_con_el_turno(ejecutar: Ejecutar)
     )
     pendiente = resultado["propuesta_pendiente"]
     assert pendiente["turno"] == 4 and pendiente["id"]
+    assert pendiente["codigo"] == "R-1001" and pendiente["nueva_fecha"] == dia(5)
     datos = json.loads(texto(resultado))
     assert datos["diferencia"] == 121_000
     assert datos["nuevo_saldo"] == 273_500
@@ -138,6 +139,39 @@ def test_proponer_fuera_de_reglas_explica_el_motivo(ejecutar: Ejecutar) -> None:
     resultado = ejecutar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(11)})
     assert "persona del equipo" in texto(resultado)
     assert resultado.get("propuesta_pendiente") is None
+
+
+def test_un_cuarto_cambio_en_el_dia_no_se_propone(
+    ejecutar: Ejecutar, base: BaseReservas, ahora: datetime
+) -> None:
+    for _ in range(3):
+        base.registrar_cambio("R-1001", ahora)
+    resultado = ejecutar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)})
+    assert "(limite_diario_alcanzado)" in texto(resultado)
+    assert resultado.get("propuesta_pendiente") is None
+
+
+def test_confirmar_dos_turnos_despues_de_la_propuesta_se_rechaza(ejecutar: Ejecutar) -> None:
+    propuesta = ejecutar(
+        "proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}, turno=2
+    )["propuesta_pendiente"]
+    resultado = ejecutar("confirmar_cambio", turno=4, propuesta_pendiente=mostrada(propuesta))
+    assert texto(resultado) == PROPUESTA_DE_OTRO_TURNO
+    datos = json.loads(texto(ejecutar("ver_reserva", {"codigo": "R-1001"})))
+    assert datos["devolucion"] == dia(3)
+
+
+def test_una_propuesta_desactualizada_no_se_vuelve_a_proponer(ejecutar: Ejecutar) -> None:
+    primera = ejecutar(
+        "proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}, turno=2
+    )["propuesta_pendiente"]
+    segunda = ejecutar(
+        "proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(4)}, turno=2
+    )["propuesta_pendiente"]
+    ejecutar("confirmar_cambio", turno=3, propuesta_pendiente=mostrada(primera))
+    resultado = ejecutar("confirmar_cambio", turno=3, propuesta_pendiente=mostrada(segunda))
+    assert "(propuesta_desactualizada)" in texto(resultado)
+    assert resultado["propuesta_pendiente"] is None
 
 
 def test_confirmar_sin_propuesta_pendiente(ejecutar: Ejecutar) -> None:
@@ -311,6 +345,9 @@ def test_si_el_precio_cambio_hay_que_confirmar_la_nueva_en_otro_turno(
     assert '"id"' not in texto(resultado)
     nueva = resultado["propuesta_pendiente"]
     assert nueva["id"] != vieja["id"] and nueva["turno"] == 2
+    # La propuesta nueva todavía no se mostró y conserva reserva y fecha por si vence.
+    assert "mostrada" not in nueva
+    assert nueva["codigo"] == "R-1001" and nueva["nueva_fecha"] == dia(5)
     assert base.obtener_reserva("ana", "R-1001").devolucion == HOY + timedelta(days=3)  # type: ignore[union-attr]
     assert "esperar" in texto(ejecutar("confirmar_cambio", turno=2, propuesta_pendiente=nueva))
     aplicada = ejecutar("confirmar_cambio", turno=3, propuesta_pendiente=mostrada(nueva))

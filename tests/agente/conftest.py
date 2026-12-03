@@ -20,6 +20,9 @@ from reservas.datos import ZONA_HORARIA, crear_base_de_prueba
 
 HOY = date(2027, 3, 10)
 
+# La app del agente solo acepta pedidos con Host localhost o 127.0.0.1.
+LOCAL = "http://localhost"
+
 
 @pytest.fixture
 def ahora() -> datetime:

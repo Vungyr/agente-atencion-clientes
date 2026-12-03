@@ -14,7 +14,14 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolCall,
+    ToolMessage,
+)
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -23,7 +30,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from agente.estado import EstadoConversacion
-from agente.herramientas import NOMBRE_SINIESTRO
+from agente.herramientas import NOMBRE_SINIESTRO, OPERACIONES
 from agente.seguridad import enmascarar_datos
 from agente.sesion import cuenta_del_cliente
 
@@ -94,6 +101,41 @@ def _rondas_del_turno(mensajes: Sequence[AnyMessage]) -> int:
     return rondas
 
 
+_BLOQUES_DE_LLAMADA = frozenset({"tool_use", "function_call", "tool_call"})
+
+
+def _con_llamadas(respuesta: AIMessage, llamadas: list[ToolCall]) -> AIMessage:
+    """Deja en la respuesta solo esas llamadas.
+
+    Los proveedores repiten cada llamada como bloque en el contenido (tool_use en Anthropic,
+    function_call en la API Responses de OpenAI). Si quedaran las descartadas, el historial
+    tendría llamadas sin respuesta y el proveedor lo rechaza.
+    """
+    ids = {llamada["id"] for llamada in llamadas}
+    contenido = respuesta.content
+    if isinstance(contenido, list):
+        contenido = [
+            bloque
+            for bloque in contenido
+            if not (isinstance(bloque, dict) and bloque.get("type") in _BLOQUES_DE_LLAMADA)
+            or (bloque.get("call_id") or bloque.get("id")) in ids
+        ]
+    return AIMessage(content=contenido, tool_calls=llamadas, id=respuesta.id)
+
+
+def _una_operacion_por_paso(respuesta: AIMessage) -> AIMessage:
+    """Proponer y confirmar cambian la propuesta pendiente: solo una de esas llamadas por paso.
+
+    Con dos en el mismo paso el estado no se puede actualizar y el turno fallaría con un error.
+    Las consultas sí pueden ir en paralelo: no tocan el estado y así el turno usa menos rondas.
+    """
+    operaciones = [c for c in respuesta.tool_calls if c["name"] in OPERACIONES]
+    if len(operaciones) <= 1:
+        return respuesta
+    descartadas = {c["id"] for c in operaciones[1:]}
+    return _con_llamadas(respuesta, [c for c in respuesta.tool_calls if c["id"] not in descartadas])
+
+
 def _solo_siniestro(respuesta: AIMessage) -> AIMessage:
     """Si el modelo pide informar un siniestro, esa es la única acción del paso.
 
@@ -104,18 +146,8 @@ def _solo_siniestro(respuesta: AIMessage) -> AIMessage:
     if not siniestros:
         return respuesta
     hay_heridos = any(bool(c["args"].get("hay_heridos", True)) for c in siniestros)
-    llamada = {**siniestros[0], "args": {"hay_heridos": hay_heridos}}
-    contenido = respuesta.content
-    if isinstance(contenido, list):
-        # Anthropic repite cada llamada como bloque tool_use en el contenido. Si quedaran
-        # las descartadas, el historial tendría llamadas sin respuesta y el proveedor lo rechaza.
-        contenido = [
-            bloque
-            for bloque in contenido
-            if not (isinstance(bloque, dict) and bloque.get("type") == "tool_use")
-            or bloque.get("id") == llamada["id"]
-        ]
-    return AIMessage(content=contenido, tool_calls=[llamada], id=respuesta.id)
+    llamada: ToolCall = {**siniestros[0], "args": {"hay_heridos": hay_heridos}}
+    return _con_llamadas(respuesta, [llamada])
 
 
 def _respuestas_del_ultimo_paso(mensajes: Sequence[AnyMessage]) -> list[ToolMessage]:
@@ -153,7 +185,7 @@ def construir_grafo(
         respuesta = modelo_con_herramientas.invoke([sistema, *recortar(state["messages"])])
         if not isinstance(respuesta, AIMessage):
             respuesta = AIMessage(content=str(respuesta.content))
-        respuesta = _solo_siniestro(respuesta)
+        respuesta = _una_operacion_por_paso(_solo_siniestro(respuesta))
         actualizacion: dict[str, Any] = {"messages": [respuesta]}
         pendiente = state.get("propuesta_pendiente")
         if (
