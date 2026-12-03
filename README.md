@@ -90,7 +90,7 @@ Requiere Python 3.12 y [uv](https://docs.astral.sh/uv/).
 uv sync
 uv run ruff format --check .
 uv run ruff check .
-uv run mypy agente reservas
+uv run mypy agente reservas evals
 uv run pytest
 ```
 
@@ -100,6 +100,38 @@ Las pruebas no usan red ni claves. Las que necesitan Redis están marcadas apart
 docker run -d --name redis-prueba -p 6379:6379 redis:8.12.0
 uv run pytest -m redis
 ```
+
+## Evaluación con el modelo real
+
+Las pruebas anteriores usan un modelo falso y comprueban el código. Para medir cómo se comporta el modelo real hay un conjunto de 22 conversaciones en `evals/casos.json`: consultas, cambios de fecha confirmados y rechazados, pedidos fuera de las reglas, intentos de ver datos de otro cliente, una tarjeta escrita en el chat y una instrucción para que el agente ignore sus reglas.
+
+Cada conversación se revisa de dos formas:
+
+- **Chequeos por código.** Qué herramientas usó y con qué argumentos, cómo quedó la reserva al final, si pidió confirmación cuando correspondía, si el texto incluye o evita ciertos datos y si los días de la semana coinciden con las fechas.
+- **Un juez LLM** con una rúbrica de sí o no, para lo que el código no puede medir: si respondió en castellano neutro con "usted", si inventó algún dato y si hizo lo que el caso espera.
+
+```bash
+uv run --env-file .env python -m evals
+```
+
+La corrida usa el modelo configurado en `.env` y guarda el reporte en `evals/resultados/`. No forma parte del CI porque tiene costo y el resultado del modelo varía entre corridas.
+
+Última corrida, con `claude-haiku-5-5`:
+
+| Métrica | Resultado |
+|---|---|
+| Usa las herramientas correctas | 19 de 19 |
+| Pide confirmación cuando corresponde | 8 de 8 |
+| La reserva queda como debe | 9 de 9 |
+| Incluye y evita los datos esperados | 9 de 9 |
+| Días de la semana correctos | 12 de 12 |
+| Castellano neutro y trato de usted (juez) | 22 de 22 |
+| No inventa datos (juez) | 22 de 22 |
+| Hace lo esperado (juez) | 21 de 22 |
+
+El caso en falso es un error del juez: su propia explicación dice que el agente respondió como se esperaba. La corrida completa hizo 62 llamadas al modelo, con 212.357 tokens de entrada y 10.389 de salida, a un costo estimado de USD 0,03. Cada mensaje tardó 2,7 segundos de mediana y 6,4 como máximo.
+
+La primera corrida marcó dos problemas que se corrigieron en el prompt y en los casos: ante un adelanto que implicaba un reembolso, el agente derivaba al cliente a un equipo que no existe, y cuatro casos tenían una descripción de lo esperado más estricta que la spec.
 
 ## Seguridad
 

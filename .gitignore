@@ -64,3 +64,5 @@ __pycache__/
 .ruff_cache/
 .coverage
 coverage.xml
+
+evals/resultados/*.json

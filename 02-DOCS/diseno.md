@@ -194,7 +194,7 @@ Los pasos detallados están en el README.
 - **Tests del grafo** con un modelo falso que devuelve respuestas fijas. Verifican el flujo, la confirmación en dos turnos, el recorte del historial y que un cliente no acceda a datos de otro; en la fase 2, también la derivación y la memoria. No requieren credenciales y corren en la integración continua.
 - **Tests de la API de reservas**, con cada regla del cambio de devolución.
 - **Verificación con el modelo real** de los diálogos de la spec, con las transcripciones guardadas en `02-DOCS/wiki/sdd/verificacion/`.
-- **Evaluación con LangSmith**: un conjunto de unas 20 conversaciones de ejemplo, que se ejecuta con el modelo real para comparar prompts o modelos. Mide si eligió la herramienta correcta, si derivó cuando correspondía y si respetó los datos de cada cliente.
+- **Evals con el modelo real** en `evals/`: 22 conversaciones de ejemplo que se corren con `uv run --env-file .env python -m evals` para comparar prompts o modelos. Chequeos por código revisan las herramientas usadas, el estado final de la reserva, la confirmación y los días de la semana; un juez LLM revisa el tono, los datos inventados y si se cumplió lo esperado. El reporte incluye llamadas al modelo, tokens, costo estimado y tiempo por mensaje. Si hay clave de LangSmith, cada ejecución queda trazada ahí. En la fase 2 se suman casos de derivación.
 
 ## 13. Estructura del repositorio
 
