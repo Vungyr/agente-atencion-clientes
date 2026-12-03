@@ -181,11 +181,15 @@ def test_el_cliente_del_cuerpo_se_ignora(http: TestClient, modelo: ModeloFalso) 
 def test_el_chat_responde(http: TestClient) -> None:
     respuesta = chat(http, "ana", "hola")
     assert respuesta.status_code == 200
-    assert respuesta.json() == {
+    cuerpo = respuesta.json()
+    uso = cuerpo.pop("uso")
+    assert cuerpo == {
         "respuesta": "respuesta 0",
         "pasos": [],
         "esperando_confirmacion": False,
     }
+    assert uso["llamadas_al_modelo"] == 1
+    assert uso["tokens_entrada"] == uso["tokens_salida"] == 0
 
 
 @pytest.mark.parametrize(

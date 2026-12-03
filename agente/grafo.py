@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -238,19 +239,44 @@ class Paso:
 
 
 @dataclass(frozen=True)
+class Uso:
+    """Lo que costó un turno: llamadas al modelo, tokens y tiempo total."""
+
+    llamadas_al_modelo: int = 0
+    tokens_entrada: int = 0
+    tokens_salida: int = 0
+    segundos: float = 0.0
+
+
+@dataclass(frozen=True)
 class Respuesta:
     texto: str
     pasos: list[Paso] = field(default_factory=list)
     esperando_confirmacion: bool = False
+    uso: Uso = field(default_factory=Uso)
+
+
+def _inicio_del_turno(mensajes: Sequence[AnyMessage]) -> int:
+    for i in range(len(mensajes) - 1, -1, -1):
+        if isinstance(mensajes[i], HumanMessage):
+            return i
+    return 0
+
+
+def uso_del_turno(mensajes: Sequence[AnyMessage], segundos: float) -> Uso:
+    """Suma los tokens que informó el proveedor en cada respuesta del modelo del turno."""
+    respuestas = [m for m in mensajes[_inicio_del_turno(mensajes) :] if isinstance(m, AIMessage)]
+    entrada = salida = 0
+    for respuesta in respuestas:
+        if respuesta.usage_metadata:
+            entrada += respuesta.usage_metadata["input_tokens"]
+            salida += respuesta.usage_metadata["output_tokens"]
+    return Uso(len(respuestas), entrada, salida, round(segundos, 2))
 
 
 def pasos_del_turno(mensajes: Sequence[AnyMessage]) -> list[Paso]:
     """Herramientas llamadas desde el último mensaje del cliente, con su resultado."""
-    inicio = 0
-    for i in range(len(mensajes) - 1, -1, -1):
-        if isinstance(mensajes[i], HumanMessage):
-            inicio = i
-            break
+    inicio = _inicio_del_turno(mensajes)
     resultados = {
         m.tool_call_id: m.text[:LARGO_DEL_RESULTADO]
         for m in mensajes[inicio:]
@@ -301,15 +327,18 @@ def ejecutar_turno(grafo: Grafo, cliente_id: str, conversacion_id: str, mensaje:
         raise ValueError("Los identificadores no pueden contener dos puntos.")
     config = configuracion_del_hilo(cliente_id, conversacion_id)
     config["recursion_limit"] = LIMITE_DE_PASOS
+    comienzo = perf_counter()
     resultado = grafo.invoke(
         {"cliente_id": cliente_id, "messages": [HumanMessage(enmascarar_datos(mensaje))]},
         config,
     )
+    segundos = perf_counter() - comienzo
     texto = resultado["messages"][-1].text.strip()
     return Respuesta(
         texto=texto or RESPUESTA_SIN_CIERRE,
         pasos=pasos_del_turno(resultado["messages"]),
         esperando_confirmacion=_espera_confirmacion(resultado),
+        uso=uso_del_turno(resultado["messages"], segundos),
     )
 
 

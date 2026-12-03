@@ -15,6 +15,7 @@ from agente.grafo import (
     MAXIMO_DE_RONDAS,
     RESPUESTA_SIN_CIERRE,
     Grafo,
+    Uso,
     configuracion_del_hilo,
     construir_grafo,
     ejecutar_turno,
@@ -22,6 +23,7 @@ from agente.grafo import (
     recortar,
     responder,
     sanear,
+    uso_del_turno,
 )
 from agente.herramientas import (
     PROPUESTA_DE_OTRO_TURNO,
@@ -721,3 +723,36 @@ def test_una_propuesta_renovada_por_vencimiento_hay_que_mostrarla_antes_de_confi
     respuesta = ejecutar_turno(grafo, "ana", "c1", "Sí.")
     assert respuesta.pasos[0].resultado == PROPUESTA_NO_MOSTRADA
     assert base.obtener_reserva("ana", "R-1001").devolucion == HOY + timedelta(days=3)  # type: ignore[union-attr]
+
+
+def test_el_uso_suma_los_tokens_de_las_respuestas_del_turno() -> None:
+    def respuesta(entrada: int, salida: int) -> AIMessage:
+        return AIMessage(
+            content="",
+            usage_metadata={
+                "input_tokens": entrada,
+                "output_tokens": salida,
+                "total_tokens": entrada + salida,
+            },
+        )
+
+    mensajes: list[BaseMessage] = [
+        HumanMessage("hola"),
+        respuesta(1000, 50),
+        HumanMessage("¿y mi reserva?"),
+        respuesta(1200, 40),
+        ToolMessage("{}", tool_call_id="1"),
+        respuesta(1500, 80),
+    ]
+    assert uso_del_turno(mensajes, 2.345) == Uso(2, 2700, 120, 2.35)
+
+
+def test_un_turno_informa_cuantas_veces_llamo_al_modelo(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(respuestas=[llamar("buscar_reservas"), decir("Tiene dos reservas.")])
+    respuesta = ejecutar_turno(
+        armar(cliente_reservas, modelo, ahora), "ana", "c1", "¿Mis reservas?"
+    )
+    assert respuesta.uso.llamadas_al_modelo == 2
+    assert respuesta.uso.segundos >= 0

@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -65,10 +66,18 @@ class PasoDelAgente(BaseModel):
     resultado: str
 
 
+class UsoDelTurno(BaseModel):
+    llamadas_al_modelo: int
+    tokens_entrada: int
+    tokens_salida: int
+    segundos: float
+
+
 class RespuestaDeChat(BaseModel):
     respuesta: str
     pasos: list[PasoDelAgente]
     esperando_confirmacion: bool
+    uso: UsoDelTurno
 
 
 class CuentaPublica(BaseModel):
@@ -248,6 +257,7 @@ def crear_app(
                 for p in turno.pasos
             ],
             esperando_confirmacion=turno.esperando_confirmacion,
+            uso=UsoDelTurno(**asdict(turno.uso)),
         )
 
     if CARPETA_ESTATICA.is_dir():
