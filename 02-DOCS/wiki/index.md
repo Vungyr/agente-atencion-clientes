@@ -10,3 +10,6 @@
 | Spec fase 1: consultas y cambio de fecha de devolución | `02-DOCS/wiki/sdd/specs/consultas-y-cambio-de-devolucion.md` |
 | Plan fase 1: consultas y cambio de fecha de devolución | `02-DOCS/wiki/sdd/plans/consultas-y-cambio-de-devolucion.md` |
 | Análisis de consistencia de la fase 1 | `02-DOCS/wiki/sdd/analysis/consultas-y-cambio-de-devolucion.md` |
+| Verificación de la fase 1 con el modelo real | `02-DOCS/wiki/sdd/verificacion/consultas-y-cambio-de-devolucion.md` |
+| Veredicto de verify de la fase 1 | `02-DOCS/wiki/sdd/verifications/consultas-y-cambio-de-devolucion-2026-12-03.md` |
+| Revisión de cierre de la fase 1 | `02-DOCS/wiki/sdd/reviews/consultas-y-cambio-de-devolucion.md` |

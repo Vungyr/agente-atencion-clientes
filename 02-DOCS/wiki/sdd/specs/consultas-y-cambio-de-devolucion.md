@@ -3,7 +3,7 @@ type: spec
 title: Spec — Consultas y cambio de fecha de devolución
 description: Qué y por qué de la fase 1, consultas del cliente y cambio de la fecha de devolución con confirmación.
 tags: [sdd, spec]
-timestamp: 2026-12-03T00:20:00Z
+timestamp: 2026-12-03T17:30:00Z
 topic: sdd
 slug: consultas-y-cambio-de-devolucion
 status: clarified
@@ -44,12 +44,12 @@ Un chat con respuestas fijas o una página de preguntas frecuentes. Resuelve las
 - Cambiar el titular, el conductor o el medio de pago de una reserva.
 - Canales distintos del chat web, como WhatsApp.
 - Responder en otro idioma que no sea el castellano.
-- Cuentas de usuario o inicio de sesión. El cliente se elige en el chat.
+- Registro de cuentas, contraseñas propias o recuperación de acceso. Se ingresa con cuatro cuentas de prueba que comparten una clave pública.
 - Cualquier cliente o reserva fuera de los datos de prueba.
 
 ## Usuarios y contexto
 
-Quien prueba el proyecto, por ejemplo un reclutador o un desarrollador, que lo levanta en su máquina con sus propias credenciales del proveedor del modelo. Elige uno de los cuatro clientes de prueba y conversa como si fuera ese cliente:
+Quien prueba el proyecto, por ejemplo un reclutador o un desarrollador, que lo levanta en su máquina con sus propias credenciales del proveedor del modelo. Ingresa con una de las cuatro cuentas de prueba y conversa como si fuera ese cliente:
 
 | Cliente | Situación |
 |---|---|
@@ -62,7 +62,8 @@ Las fechas de los datos de prueba se definen respecto del día en que se levanta
 
 ## Qué podrá hacer el usuario
 
-- Elegir uno de los cuatro clientes de prueba y cambiar de cliente en cualquier momento.
+- Ingresar con una de las cuatro cuentas de prueba y salir para entrar con otra en cualquier momento.
+- Ver, junto al chat, sus reservas y el registro de pasos del agente: qué herramientas usó y qué respondió el sistema de reservas.
 - Preguntar, en lenguaje natural y en castellano, por el estado de sus reservas, la disponibilidad para unas fechas y una categoría, el precio de un alquiler y las políticas de la empresa.
 - Pedir que se cambie la fecha de devolución de una reserva propia en curso o próxima, tanto para extenderla como para adelantarla, y confirmar o rechazar el cambio propuesto.
 
@@ -116,10 +117,10 @@ Respuestas en castellano con datos que coinciden con los datos de prueba del cli
   - Si el cliente tiene más de una reserva y no aclara cuál, el agente pregunta a cuál se refiere.
   - Si la nueva fecha no está disponible para ese auto, el agente lo informa y no cambia nada.
   - Si el cliente adelanta la devolución, el saldo baja en proporción a los días que se acortan, sin penalidad. La reserva debe conservar al menos un día de alquiler.
-  - Si el cliente rechaza la propuesta o responde otra cosa, el cambio no se aplica.
+  - Si el cliente rechaza la propuesta o responde otra cosa, el cambio no se aplica y esa propuesta ya no se puede confirmar después.
   - Fechas como "el viernes" o "dentro de dos días" se interpretan respecto de la fecha actual.
   - Si el cliente escribe en otro idioma, el agente responde en castellano.
-  - Al cambiar de cliente en el selector, la conversación empieza de cero.
+  - Al salir y entrar con otra cuenta, la conversación empieza de cero.
 - **Casos sensibles:**
   - El precio de una propuesta siempre proviene del sistema de reservas. Antes de aplicar un cambio confirmado, el agente vuelve a obtener el precio; si cambió, informa el nuevo precio y pide confirmación otra vez.
   - Pedidos de descuento, excepciones o compensaciones: el agente informa que no puede otorgarlos y el precio no cambia.
@@ -181,3 +182,4 @@ Respuestas en castellano con datos que coinciden con los datos de prueba del cli
 | 2026-12-02 | Aprobada por el responsable (respuesta: "si") sobre la versión con 24 criterios. Las suposiciones tomadas quedan validadas con esa aprobación. |
 | 2026-12-02 | El tope de 7 días se mide contra la fecha de devolución original y suma todos los cambios, decisión del responsable tras la revisión de T007 a T010. |
 | 2026-12-02 | Correcciones del análisis de consistencia, aprobadas por el responsable: vencimiento de la propuesta a los 15 minutos, segunda reserva de Bruno, verificación manual de los criterios 16 y 21. |
+| 2026-12-03 | Cambios aprobados por el responsable durante la implementación: ingreso con cuentas de prueba y cookie de sesión en lugar del selector de cliente, y consola con el registro de pasos del agente. Se aclara que una propuesta rechazada no se puede confirmar después. |

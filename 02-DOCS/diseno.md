@@ -93,7 +93,7 @@ En la fase 2 se suman dos pasos. Si la conversación está derivada, el mensaje 
 
 Las ocho primeras son las de la fase 1. El identificador del cliente nunca es un parámetro que elige el modelo. Las herramientas lo toman del estado de la conversación, y la API de reservas devuelve solo datos de ese cliente. Ninguna herramienta lanza errores al modelo: los errores vuelven como un texto que el modelo puede explicar al cliente.
 
-## 7. Cambio de la fecha de devolución
+### 6.1 Cambio de la fecha de devolución
 
 El cambio se hace en dos pasos, con dos rutas de la API de reservas:
 
@@ -116,7 +116,7 @@ El agente agrega sus propios controles para que el modelo no confirme sin el cli
 - `confirmar_cambio` rechaza la propuesta si se creó en el mismo turno, es decir, sin un mensaje del cliente en el medio.
 - También la rechaza si la respuesta que la presentaba no llegó a mostrarse al cliente.
 
-## 8. Memoria
+## 7. Memoria
 
 La fase 1 implementa solo la memoria de corto plazo. La memoria sigue la clasificación de la documentación de LangChain: corto plazo dentro de una conversación y largo plazo entre conversaciones, con tres tipos de largo plazo.
 
@@ -137,7 +137,7 @@ Decisiones:
 - Los datos de reservas no se guardan en memoria. Se consultan siempre a la API, que es la fuente de verdad.
 - La memoria se implementa sobre el checkpointer y el store de LangGraph, sin librerías adicionales.
 
-## 9. Derivación y panel del operador
+## 8. Derivación y panel del operador
 
 El modelo llama a `derivar_a_persona` cuando el cliente lo pide, cuando hay un reclamo o cuando no puede resolver la consulta. A partir de ahí:
 
@@ -149,7 +149,7 @@ El modelo llama a `derivar_a_persona` cuando el cliente lo pide, cuando hay un r
 
 El panel es una sola página, sin usuarios ni inicio de sesión, pensada para la demostración. Abriendo el chat en una pestaña y el panel en otra se ve el ciclo completo.
 
-## 10. Seguridad
+## 9. Seguridad
 
 - El cliente se identifica por la sesión del chat, nunca por lo que escribe.
 - El resultado de las herramientas y el texto del cliente se tratan como datos, no como instrucciones.
@@ -161,7 +161,7 @@ El panel es una sola página, sin usuarios ni inicio de sesión, pensada para la
 - Solo se publica el puerto 8000 del agente, y únicamente en `localhost`. La API de reservas y Redis quedan dentro de la red de Docker.
 - Las páginas llevan una política de contenido que solo permite recursos propios y prohíbe embeberlas, y las respuestas de la API no se guardan en el navegador.
 
-## 11. Configuración
+## 10. Configuración
 
 Todas las credenciales van en `.env`. El repositorio incluye `.env.example` con cada variable explicada.
 
@@ -177,7 +177,7 @@ Todas las credenciales van en `.env`. El repositorio incluye `.env.example` con 
 
 Al iniciar, el agente valida el `.env`. Si falta el archivo, el proveedor o la credencial del proveedor elegido, se detiene con un mensaje que indica qué variable falta. Si falta algo opcional, informa qué queda desactivado y sigue funcionando.
 
-## 12. Puesta en marcha
+## 11. Puesta en marcha
 
 ```bash
 cp .env.example .env    # completar las credenciales
@@ -189,14 +189,14 @@ docker compose up -d
 
 Los pasos detallados están en el README.
 
-## 13. Pruebas y evaluación
+## 12. Pruebas y evaluación
 
 - **Tests del grafo** con un modelo falso que devuelve respuestas fijas. Verifican el flujo, la confirmación en dos turnos, el recorte del historial y que un cliente no acceda a datos de otro; en la fase 2, también la derivación y la memoria. No requieren credenciales y corren en la integración continua.
 - **Tests de la API de reservas**, con cada regla del cambio de devolución.
 - **Verificación con el modelo real** de los diálogos de la spec, con las transcripciones guardadas en `02-DOCS/wiki/sdd/verificacion/`.
 - **Evaluación con LangSmith**: un conjunto de unas 20 conversaciones de ejemplo, que se ejecuta con el modelo real para comparar prompts o modelos. Mide si eligió la herramienta correcta, si derivó cuando correspondía y si respetó los datos de cada cliente.
 
-## 14. Estructura del repositorio
+## 13. Estructura del repositorio
 
 ```
 agente-atencion-clientes/
@@ -224,7 +224,7 @@ agente-atencion-clientes/
 └── 02-DOCS/
 ```
 
-## 15. Fases
+## 14. Fases
 
 | Fase | Contenido | Resultado |
 |---|---|---|
@@ -232,7 +232,7 @@ agente-atencion-clientes/
 | 2 | Memoria completa, derivación y panel del operador | Ciclo completo de derivación y memoria entre conversaciones |
 | 3 | Evaluación en LangSmith, diagrama, README completo y publicación | Proyecto listo para el portafolio |
 
-## 16. Alternativas descartadas
+## 15. Alternativas descartadas
 
 | Alternativa | Motivo |
 |---|---|

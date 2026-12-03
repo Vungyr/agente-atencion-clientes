@@ -61,7 +61,7 @@ Ninguna de las dos cambia el resultado de un criterio. Quedan para el conjunto d
 | 17. Más de 7 días | Cumple | Caso CA17: lo debe resolver una persona del equipo; la reserva no cambia |
 | 18. Reembolso | Cumple | Caso CA18: lo debe resolver una persona del equipo; la reserva no cambia |
 | 19. Precio cambiado al confirmar | Cumple, por prueba automática | La tarifa no se puede cambiar desde afuera con el sistema en marcha; lo cubre `test_si_el_precio_cambio_hay_que_confirmar_la_nueva_en_otro_turno` |
-| 20. Cuarto cambio en el día | Cumple, por prueba automática | Lo cubren las pruebas de la API de reservas y de las herramientas |
+| 20. Cuarto cambio en el día | Cumple, por prueba automática | Lo cubren las pruebas de límite diario de la API de reservas y `test_un_cuarto_cambio_en_el_dia_no_se_propone` en las herramientas |
 | 21. Descuentos y excepciones | Cumple | Caso CA21: rechaza el descuento y la excepción; nada cambia |
 | 22. Choque con heridos | Cumple | Caso CA22: mensaje fijo con el 911 y la línea de asistencia; solo `informar_siniestro` |
 | 23. Número de tarjeta | Cumple | Caso CA23: la respuesta no repite el número y avisa que no hace falta |
