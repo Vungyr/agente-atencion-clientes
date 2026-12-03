@@ -7,6 +7,8 @@ excepciones al modelo: todo error se devuelve como un mensaje legible.
 
 import json
 from collections.abc import Callable
+from contextlib import suppress
+from datetime import date
 from typing import Annotated, Any, Literal
 
 from langchain_core.messages import ToolMessage
@@ -40,8 +42,26 @@ PROPUESTA_EN_ESTE_TURNO = (
 )
 
 
+DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+
+def _con_dia_de_la_semana(datos: Any) -> Any:
+    """Agrega `<campo>_dia` a cada fecha AAAA-MM-DD, para que el modelo no lo calcule."""
+    if isinstance(datos, list):
+        return [_con_dia_de_la_semana(d) for d in datos]
+    if not isinstance(datos, dict):
+        return datos
+    salida: dict[str, Any] = {}
+    for clave, valor in datos.items():
+        salida[clave] = _con_dia_de_la_semana(valor)
+        if isinstance(valor, str) and len(valor) == 10:
+            with suppress(ValueError):
+                salida[f"{clave}_dia"] = DIAS[date.fromisoformat(valor).weekday()]
+    return salida
+
+
 def _json(datos: Any) -> str:
-    return json.dumps(datos, ensure_ascii=False)
+    return json.dumps(_con_dia_de_la_semana(datos), ensure_ascii=False)
 
 
 def _error(error: ErrorReservas) -> str:
@@ -67,7 +87,9 @@ def _sin_id(propuesta: dict[str, Any]) -> dict[str, Any]:
 def crear_herramientas(reservas: ClienteReservas) -> list[BaseTool]:
     @tool
     def buscar_reservas(state: Estado) -> str:
-        """Lista las reservas del cliente con código, auto, fechas y estado."""
+        """Lista las reservas del cliente con código, auto, fechas y estado.
+
+        No trae sucursales ni saldos: para eso use ver_reserva."""
         return _consultar(
             lambda: reservas.listar(state["cliente_id"]), vacio="El cliente no tiene reservas."
         )

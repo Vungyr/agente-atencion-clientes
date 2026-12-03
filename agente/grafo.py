@@ -9,7 +9,7 @@ Controles que no dependen del modelo:
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -25,11 +25,14 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from agente.estado import EstadoConversacion
 from agente.herramientas import NOMBRE_SINIESTRO
 from agente.seguridad import enmascarar_datos
+from agente.sesion import cuenta_del_cliente
 
 MAXIMO_DE_MENSAJES = 20
 # Rondas de herramientas por mensaje del cliente. Corta cualquier bucle del modelo.
 MAXIMO_DE_RONDAS = 6
 LIMITE_DE_PASOS = 40
+# Días que abarca el calendario del prompt: cubre el tope de extensión con margen.
+DIAS_DEL_CALENDARIO = 21
 # Largo máximo del resultado de una herramienta que se muestra en el chat.
 LARGO_DEL_RESULTADO = 2000
 RESPUESTA_SIN_CIERRE = (
@@ -140,7 +143,12 @@ def construir_grafo(
             return {"messages": [AIMessage(content=RESPUESTA_SIN_CIERRE)]}
         hoy = reloj().date()
         sistema = SystemMessage(
-            PROMPT_SISTEMA.format(fecha=hoy.isoformat(), dia_semana=DIAS[hoy.weekday()])
+            PROMPT_SISTEMA.format(
+                fecha=hoy.isoformat(),
+                dia_semana=DIAS[hoy.weekday()],
+                cliente=_nombre_del_cliente(state["cliente_id"]),
+                calendario=_calendario(hoy),
+            )
         )
         respuesta = modelo_con_herramientas.invoke([sistema, *recortar(state["messages"])])
         if not isinstance(respuesta, AIMessage):
@@ -228,6 +236,18 @@ def pasos_del_turno(mensajes: Sequence[AnyMessage]) -> list[Paso]:
                     )
                 )
     return pasos
+
+
+def _nombre_del_cliente(cliente_id: str) -> str:
+    # Un id sin cuenta no llega desde la app (la sesión lo filtra); igual no se copia al prompt.
+    cuenta = cuenta_del_cliente(cliente_id)
+    return cuenta.nombre if cuenta else "el cliente"
+
+
+def _calendario(hoy: date) -> str:
+    """Los próximos días con su nombre, para que el modelo no calcule días de la semana."""
+    dias = (hoy + timedelta(days=n) for n in range(DIAS_DEL_CALENDARIO))
+    return ", ".join(f"{DIAS[d.weekday()]} {d.isoformat()}" for d in dias)
 
 
 def _espera_confirmacion(estado: dict[str, Any]) -> bool:

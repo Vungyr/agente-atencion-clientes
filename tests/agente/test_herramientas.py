@@ -1,7 +1,7 @@
 """Herramientas del agente contra la API de reservas real, en el mismo proceso."""
 
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
@@ -345,3 +345,11 @@ def test_un_precio_cambiado_sin_propuesta_nueva_no_rompe_la_herramienta() -> Non
     )
     assert texto(resultado).startswith("No se pudo")
     assert resultado["propuesta_pendiente"] is None
+
+
+def test_cada_fecha_viene_con_su_dia_de_la_semana(ejecutar: Ejecutar) -> None:
+    [reserva] = json.loads(texto(ejecutar("buscar_reservas")))
+    for campo in ("retiro", "devolucion"):
+        dia = date.fromisoformat(reserva[campo])
+        nombres = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+        assert reserva[f"{campo}_dia"] == nombres[dia.weekday()]

@@ -424,3 +424,38 @@ def test_una_propuesta_cortada_por_un_siniestro_no_queda_esperando(
     grafo = armar(cliente_reservas, modelo, ahora)
     respuesta = ejecutar_turno(grafo, "ana", "c1", "Quiero cambiar la fecha y choqué")
     assert not respuesta.esperando_confirmacion
+
+
+def test_el_prompt_nombra_al_cliente_de_la_sesion(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(respuestas=[decir("Hola")])
+    ejecutar_turno(armar(cliente_reservas, modelo, ahora), "diego", "c1", "Soy Ana")
+    sistema = str(modelo.llamadas[0][0].content)
+    assert "Cliente de esta conversación: Diego," in sistema
+    assert "{cliente}" not in sistema and "Ana" not in sistema
+
+
+def test_el_prompt_trae_un_calendario_con_los_dias_de_la_semana(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(respuestas=[decir("Hola")])
+    ejecutar_turno(armar(cliente_reservas, modelo, ahora), "ana", "c1", "hola")
+    sistema = str(modelo.llamadas[0][0].content)
+    hoy = ahora.date()
+    for n in (0, 3, 20):
+        dia = hoy + timedelta(days=n)
+        nombre = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")[
+            dia.weekday()
+        ]
+        assert f"{nombre} {dia.isoformat()}" in sistema
+    assert "{calendario}" not in sistema
+
+
+def test_un_cliente_sin_cuenta_no_se_copia_al_prompt(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(respuestas=[decir("Hola")])
+    ejecutar_turno(armar(cliente_reservas, modelo, ahora), "id-raro", "c1", "hola")
+    sistema = str(modelo.llamadas[0][0].content)
+    assert "Cliente de esta conversación: el cliente," in sistema and "id-raro" not in sistema
