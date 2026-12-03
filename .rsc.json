@@ -49,6 +49,8 @@
   "catalogVersion": "4.2.3",
   "tier": null,
   "optOuts": [
+    "auto-update",
+    "emoji",
     "knowledge-sync",
     "trunk-guard"
   ],
