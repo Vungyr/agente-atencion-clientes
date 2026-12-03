@@ -153,3 +153,22 @@ def test_iniciar_sin_credencial_termina_y_nombra_la_variable(
     errores = capsys.readouterr().err
     assert "ANTHROPIC_API_KEY" in errores
     assert CLAVE not in errores
+
+
+def test_la_raiz_sirve_el_chat_web(http: TestClient) -> None:
+    respuesta = http.get("/")
+    assert respuesta.status_code == 200
+    assert "text/html" in respuesta.headers["content-type"]
+    assert 'id="cliente"' in respuesta.text and 'id="mensaje"' in respuesta.text
+    for recurso in ("/chat.js", "/estilos.css"):
+        assert http.get(recurso).status_code == 200
+
+
+def test_el_chat_web_no_tapa_la_api(http: TestClient) -> None:
+    assert len(http.get("/api/clientes").json()) == 4
+    assert_error(http.get("/no-existe.html").json(), "error_http")
+
+
+def test_un_identificador_uuid_es_una_conversacion_valida(http: TestClient) -> None:
+    respuesta = chat(http, "ana", "hola", "0f8c2a4e-5b1d-4c3e-9a7f-2d6b8e1c4f90")
+    assert respuesta.status_code == 200

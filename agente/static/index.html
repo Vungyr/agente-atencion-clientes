@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rentar Autos · Atención al cliente</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="estilos.css">
+  <script src="chat.js" defer></script>
+</head>
+<body>
+  <a class="saltar" href="#mensaje">Ir al mensaje</a>
+
+  <header class="encabezado">
+    <div class="encabezado__marca">
+      <h1>Rentar Autos</h1>
+      <p>Atención al cliente</p>
+    </div>
+    <div class="selector">
+      <label for="cliente">Cliente de prueba</label>
+      <select id="cliente" aria-describedby="situacion" disabled>
+        <option>Cargando clientes…</option>
+      </select>
+      <p id="situacion" class="selector__situacion"></p>
+    </div>
+  </header>
+
+  <main class="chat">
+    <div class="chat__barra">
+      <p id="estado-conversacion" class="chat__titulo">Conversación nueva</p>
+      <button type="button" id="nueva" class="boton boton--secundario">Nueva conversación</button>
+    </div>
+
+    <div class="mensajes" id="contenedor-mensajes" tabindex="0" aria-label="Historial de la conversación">
+      <div id="vacio" class="vacio">
+        <p>Escriba su consulta sobre reservas, fechas, precios o políticas.</p>
+        <p>Por ejemplo, «¿Cuándo tengo que devolver el auto?» o «Quiero devolverlo dos días más tarde».</p>
+      </div>
+      <ol id="mensajes" class="mensajes__lista" role="log" aria-live="polite" aria-label="Mensajes"></ol>
+    </div>
+
+    <p id="escribiendo" class="escribiendo" aria-live="polite"></p>
+    <p id="aviso" class="aviso" role="alert"></p>
+
+    <form id="formulario" class="formulario" novalidate>
+      <label for="mensaje" class="formulario__etiqueta">Mensaje</label>
+      <div class="formulario__fila">
+        <textarea id="mensaje" name="mensaje" rows="2" maxlength="2000"
+          aria-describedby="ayuda" autocomplete="off"></textarea>
+        <button type="submit" id="enviar" class="boton">Enviar</button>
+      </div>
+      <p id="ayuda" class="formulario__ayuda">En computadora, Enter envía el mensaje y Shift + Enter agrega una línea.</p>
+    </form>
+  </main>
+</body>
+</html>
