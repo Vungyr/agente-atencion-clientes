@@ -10,7 +10,7 @@ slug: consultas-y-cambio-de-devolucion
 
 # Revisión de cierre — Consultas y cambio de fecha de devolución
 
-- **Alcance:** todo el cambio de la fase 1, desde `836ba10` hasta `0957be2`, y después las correcciones de cada ronda.
+- **Alcance:** todo el cambio de la fase 1, desde `571717b` hasta `b532935`, y después las correcciones de cada ronda.
 - **Método:**
   - Tres revisores independientes (corrección, seguridad y pruebas) leyeron el código sin ver cómo se escribió.
   - Cada hallazgo para corregir pasó por un verificador aparte, que lo reprodujo antes de aceptarlo.
@@ -67,4 +67,4 @@ Para cada corrección se probó romper el código a propósito. En todos los cas
 
 ## Pendiente de la verificación
 
-El veredicto de verify del 2026-12-03 se tomó sobre `0957be2`. Las correcciones de esta revisión pasaron el comando de comprobación completo, incluidas las pruebas con Redis.
+El veredicto de verify del 2026-12-03 se tomó sobre `b532935`. Las correcciones de esta revisión pasaron el comando de comprobación completo, incluidas las pruebas con Redis.

@@ -6,12 +6,12 @@ tags: [sdd, verification]
 timestamp: 2026-12-03T16:45:00Z
 topic: sdd
 slug: consultas-y-cambio-de-devolucion
-source_state: 0957be2 (clean)
+source_state: b532935 (clean)
 ---
 
 # Verificación de cierre — consultas-y-cambio-de-devolucion — 2026-12-03
 
-Se trabajó directo en `main`, así que el alcance es todo lo que entró después del análisis de consistencia: de `1344ac8` a `0957be2`, 11 commits. Todas las cifras salen de una sola ejecución hecha sobre `0957be2` con el árbol limpio. Después de esa ejecución solo cambió `02-DOCS/diseno.md` (ver hallazgos), sin tocar código.
+Se trabajó directo en `main`, así que el alcance es todo lo que entró después del análisis de consistencia: de `5e04e31` a `b532935`, 11 commits. Todas las cifras salen de una sola ejecución hecha sobre `b532935` con el árbol limpio. Después de esa ejecución solo cambió `02-DOCS/diseno.md` (ver hallazgos), sin tocar código.
 
 ## Gate del proyecto
 
@@ -65,7 +65,7 @@ Los 24 criterios tienen evidencia observable. El detalle, con las transcripcione
 
 ## Plan de reversión
 
-- Código: `git revert --no-edit 1344ac8^..0957be2` deja `main` como estaba al terminar el análisis. No hay migraciones: la base de reservas es SQLite en memoria y se recrea al arrancar.
+- Código: `git revert --no-edit 5e04e31^..b532935` deja `main` como estaba al terminar el análisis. No hay migraciones: la base de reservas es SQLite en memoria y se recrea al arrancar.
 - Datos: las conversaciones viven en Redis y vencen solas a las 24 horas; `docker compose down` las borra junto con los contenedores.
 - No hay flags ni configuración remota.
 
