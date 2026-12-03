@@ -1,0 +1,194 @@
+"""Grafo del agente.
+
+Controles que no dependen del modelo:
+- El mensaje del cliente se enmascara antes de guardarlo o enviarlo al modelo.
+- El historial que recibe el modelo se recorta a los últimos 20 mensajes.
+- La respuesta a un siniestro se envía tal cual, sin volver a pasar por el modelo.
+- La conversación se guarda por cliente y conversación, así no se mezcla entre clientes.
+"""
+
+from collections.abc import Callable, Sequence
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import BaseTool
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
+
+from agente.estado import EstadoConversacion
+from agente.herramientas import NOMBRE_SINIESTRO
+from agente.seguridad import enmascarar_datos
+
+MAXIMO_DE_MENSAJES = 20
+# Rondas de herramientas por mensaje del cliente. Corta cualquier bucle del modelo.
+MAXIMO_DE_RONDAS = 6
+LIMITE_DE_PASOS = 40
+RESPUESTA_SIN_CIERRE = (
+    "No pude completar la consulta en este momento. ¿Puede repetirla de otra forma?"
+)
+ERROR_DE_HERRAMIENTA = (
+    "La herramienta falló por un error interno. Avise al cliente sin inventar datos."
+)
+PROMPT_SISTEMA = (Path(__file__).parent / "prompts" / "sistema.md").read_text(encoding="utf-8")
+DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+Reloj = Callable[[], datetime]
+Grafo = CompiledStateGraph[Any, Any, Any, Any]
+
+
+def sanear(mensajes: Sequence[AnyMessage]) -> list[AnyMessage]:
+    """Quita llamadas a herramientas sin respuesta y respuestas sin llamada.
+
+    Los proveedores rechazan un historial así, y puede quedar si un paso se cortó a mitad.
+    """
+    respondidas = {m.tool_call_id for m in mensajes if isinstance(m, ToolMessage)}
+    pedidas: set[str] = set()
+    limpios: list[AnyMessage] = []
+    for mensaje in mensajes:
+        if isinstance(mensaje, AIMessage) and mensaje.tool_calls:
+            ids = {str(c["id"]) for c in mensaje.tool_calls}
+            if not ids <= respondidas:
+                continue
+            pedidas |= ids
+        if isinstance(mensaje, ToolMessage) and mensaje.tool_call_id not in pedidas:
+            continue
+        limpios.append(mensaje)
+    return limpios
+
+
+def recortar(mensajes: Sequence[AnyMessage]) -> list[AnyMessage]:
+    """Últimos 20 mensajes, empezando siempre por un mensaje del cliente.
+
+    Así nunca se envía al modelo una respuesta de herramienta sin la llamada que la originó.
+    Si en los últimos 20 no hay ningún mensaje del cliente, se empieza por el último.
+    """
+    limpios = sanear(mensajes)
+    ultimos = limpios[-MAXIMO_DE_MENSAJES:]
+    while ultimos and not isinstance(ultimos[0], HumanMessage):
+        ultimos.pop(0)
+    if ultimos:
+        return ultimos
+    indices = [i for i, m in enumerate(limpios) if isinstance(m, HumanMessage)]
+    return limpios[indices[-1] :] if indices else []
+
+
+def _rondas_del_turno(mensajes: Sequence[AnyMessage]) -> int:
+    rondas = 0
+    for mensaje in reversed(mensajes):
+        if isinstance(mensaje, HumanMessage):
+            break
+        if isinstance(mensaje, AIMessage) and mensaje.tool_calls:
+            rondas += 1
+    return rondas
+
+
+def _solo_siniestro(respuesta: AIMessage) -> AIMessage:
+    """Si el modelo pide informar un siniestro, esa es la única acción del paso.
+
+    Ante un siniestro no se toca la reserva, y si alguna llamada dice que hay heridos,
+    el mensaje incluye el 911.
+    """
+    siniestros = [c for c in respuesta.tool_calls if c["name"] == NOMBRE_SINIESTRO]
+    if not siniestros:
+        return respuesta
+    hay_heridos = any(bool(c["args"].get("hay_heridos", True)) for c in siniestros)
+    llamada = {**siniestros[0], "args": {"hay_heridos": hay_heridos}}
+    return AIMessage(content=respuesta.content, tool_calls=[llamada], id=respuesta.id)
+
+
+def _respuestas_del_ultimo_paso(mensajes: Sequence[AnyMessage]) -> list[ToolMessage]:
+    respuestas: list[ToolMessage] = []
+    for mensaje in reversed(mensajes):
+        if not isinstance(mensaje, ToolMessage):
+            break
+        respuestas.append(mensaje)
+    return respuestas
+
+
+def construir_grafo(
+    modelo: BaseChatModel,
+    herramientas: list[BaseTool],
+    checkpointer: BaseCheckpointSaver[Any],
+    reloj: Reloj,
+) -> Grafo:
+    modelo_con_herramientas = modelo.bind_tools(herramientas)
+
+    def nuevo_turno(state: EstadoConversacion) -> dict[str, Any]:
+        return {"turno": state.get("turno", 0) + 1}
+
+    def agente(state: EstadoConversacion) -> dict[str, Any]:
+        if _rondas_del_turno(state["messages"]) >= MAXIMO_DE_RONDAS:
+            return {"messages": [AIMessage(content=RESPUESTA_SIN_CIERRE)]}
+        hoy = reloj().date()
+        sistema = SystemMessage(
+            PROMPT_SISTEMA.format(fecha=hoy.isoformat(), dia_semana=DIAS[hoy.weekday()])
+        )
+        respuesta = modelo_con_herramientas.invoke([sistema, *recortar(state["messages"])])
+        if not isinstance(respuesta, AIMessage):
+            respuesta = AIMessage(content=str(respuesta.content))
+        respuesta = _solo_siniestro(respuesta)
+        actualizacion: dict[str, Any] = {"messages": [respuesta]}
+        pendiente = state.get("propuesta_pendiente")
+        if (
+            not respuesta.tool_calls
+            and pendiente
+            and pendiente["turno"] == state.get("turno", 0)
+            and not pendiente.get("mostrada")
+        ):
+            actualizacion["propuesta_pendiente"] = {**pendiente, "mostrada": True}
+        return actualizacion
+
+    def despues_de_herramientas(state: EstadoConversacion) -> str:
+        nombres = {m.name for m in _respuestas_del_ultimo_paso(state["messages"])}
+        return "respuesta_fija" if NOMBRE_SINIESTRO in nombres else "agente"
+
+    def respuesta_fija(state: EstadoConversacion) -> dict[str, Any]:
+        siniestro = next(
+            m for m in _respuestas_del_ultimo_paso(state["messages"]) if m.name == NOMBRE_SINIESTRO
+        )
+        return {"messages": [AIMessage(content=siniestro.content)]}
+
+    grafo = StateGraph(EstadoConversacion)
+    grafo.add_node("nuevo_turno", nuevo_turno)
+    grafo.add_node("agente", agente)
+    grafo.add_node("herramientas", ToolNode(herramientas, handle_tool_errors=ERROR_DE_HERRAMIENTA))
+    grafo.add_node("respuesta_fija", respuesta_fija)
+    grafo.add_edge(START, "nuevo_turno")
+    grafo.add_edge("nuevo_turno", "agente")
+    grafo.add_conditional_edges("agente", tools_condition, {"tools": "herramientas", END: END})
+    grafo.add_conditional_edges(
+        "herramientas",
+        despues_de_herramientas,
+        {"respuesta_fija": "respuesta_fija", "agente": "agente"},
+    )
+    grafo.add_edge("respuesta_fija", END)
+    return grafo.compile(checkpointer=checkpointer)
+
+
+def configuracion_del_hilo(cliente_id: str, conversacion_id: str) -> RunnableConfig:
+    return {"configurable": {"thread_id": f"{cliente_id}:{conversacion_id}"}}
+
+
+def responder(grafo: Grafo, cliente_id: str, conversacion_id: str, mensaje: str) -> str:
+    """Procesa un mensaje del cliente y devuelve el texto de la respuesta.
+
+    El hilo se identifica con el cliente y la conversación, así la conversación de un
+    cliente nunca se carga con otro. Los dos puntos no se admiten en ninguno de los dos
+    identificadores, para que dos combinaciones distintas no puedan dar el mismo hilo.
+    """
+    if ":" in cliente_id or ":" in conversacion_id:
+        raise ValueError("Los identificadores no pueden contener dos puntos.")
+    config = configuracion_del_hilo(cliente_id, conversacion_id)
+    config["recursion_limit"] = LIMITE_DE_PASOS
+    resultado = grafo.invoke(
+        {"cliente_id": cliente_id, "messages": [HumanMessage(enmascarar_datos(mensaje))]},
+        config,
+    )
+    texto = str(resultado["messages"][-1].content).strip()
+    return texto or RESPUESTA_SIN_CIERRE
