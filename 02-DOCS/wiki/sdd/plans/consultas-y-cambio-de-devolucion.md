@@ -55,7 +55,7 @@ status: approved
 - **Redis** (interno) — guarda el estado de cada conversación y cuenta los mensajes por minuto.
 - **Proveedor del modelo** (externo) — interpreta el lenguaje y decide qué herramienta usar.
 
-**Decisión principal: las reglas de negocio viven en la API de reservas, no en el prompt.** Los límites de 7 días, el adelanto sin reembolso, los 3 cambios diarios, la disponibilidad y las reservas terminadas los valida la API en cada operación. El prompt explica las reglas para que el agente las comunique bien, pero aunque el modelo se equivoque o alguien intente engañarlo, la API rechaza la operación. Esto cumple los criterios 12, 17, 18, 20 y 24 sin depender del modelo. La alternativa, validar en el agente, deja la seguridad en manos del texto del prompt.
+**Decisión principal: las reglas de negocio viven en la API de reservas, no en el prompt.** Los límites de 7 días, el adelanto sin reembolso, los 3 cambios diarios, la disponibilidad y las reservas terminadas los valida la API en cada operación. El prompt explica las reglas para que el agente las comunique bien, pero aunque el modelo se equivoque o alguien intente engañarlo, la API rechaza la operación. Esto cumple los criterios 11, 12, 17, 18, 20 y 24 sin depender del modelo. La alternativa, validar en el agente, deja la seguridad en manos del texto del prompt.
 
 **Segunda decisión: el cambio se hace en dos pasos con un control entre turnos.** Primero la herramienta `proponer_cambio_devolucion` crea una propuesta en la API, sin aplicar nada. Después `confirmar_cambio` la aplica. El grafo solo permite confirmar una propuesta creada en un turno anterior del cliente, así el modelo no puede proponer y confirmar en la misma respuesta sin que el cliente haya dicho que sí.
 
@@ -88,6 +88,8 @@ POST /api/chat {cliente_id, conversacion_id, mensaje} -> {respuesta}
     | 429 LimiteDeMensajes | 422 ClienteInvalido
   - cliente_id debe ser uno de los cuatro clientes de prueba
   - conversacion_id lo genera el chat al elegir cliente; cambiar de cliente genera uno nuevo
+  - el hilo del checkpointer es `cliente_id:conversacion_id`, así la conversación de un cliente nunca se carga con otro
+  - si el estado guardado tiene un cliente_id distinto al de la solicitud, se descarta y la conversación empieza de cero
 GET /api/clientes -> [ClientePrueba {cliente_id, nombre, situacion}]
 GET /salud -> ok
 ```
@@ -132,7 +134,7 @@ Los datos de prueba se generan al iniciar la API con fechas relativas a la fecha
 | Cliente | Datos |
 |---|---|
 | Ana | Reserva en curso que termina en 3 días, con parte pagada y saldo pendiente |
-| Bruno | Reserva que empieza en 5 días, con una seña menor que el total |
+| Bruno | Reserva que empieza en 5 días, con una seña menor que el total, y otra que empieza en 30 días |
 | Carla | Dos reservas terminadas |
 | Diego | Sin reservas |
 
@@ -144,8 +146,8 @@ En el agente, el estado de la conversación guarda: `cliente_id`, mensajes, `pro
 
 1. El chat envía el mensaje con `cliente_id` y `conversacion_id`.
 2. El agente cuenta el mensaje en Redis; si supera 20 en el minuto, responde 429.
-3. Un paso previo enmascara números de tarjeta en el texto antes de guardarlo o enviarlo al modelo.
-4. El grafo recorta el historial a los últimos 20 mensajes e invoca al modelo con la fecha actual en el prompt.
+3. Un paso previo enmascara números de tarjeta y de documento (7 u 8 dígitos) en el texto antes de guardarlo o enviarlo al modelo.
+4. El grafo recorta el historial a los últimos 20 mensajes e invoca al modelo con la fecha actual en el prompt. En esta fase no hay resumen de los mensajes anteriores: llega con la memoria en la fase 2, y el principio 22 se cumple porque nunca se envían más de 20.
 5. El modelo llama a `buscar_reservas` y luego a `proponer_cambio_devolucion`. La API valida las reglas, calcula el precio y crea la propuesta.
 6. El agente guarda la propuesta pendiente con el turno actual y el modelo le presenta al cliente la diferencia y el nuevo saldo.
 7. En el turno siguiente el cliente confirma; el modelo llama a `confirmar_cambio`. El control de turnos lo permite, la API revalida y aplica.
@@ -171,9 +173,12 @@ Las pruebas automáticas usan un modelo simulado que devuelve llamadas a herrami
 | 15 | integración | el mensaje 21 del minuto recibe 429 | Redis simulado |
 | 19 | contrato | si cambia la tarifa entre propuesta y confirmación, no aplica y devuelve una propuesta nueva | nada |
 | 22 | unidad | `informar_siniestro` devuelve el mensaje fijo con 911 y se envía sin pasar por el modelo | el modelo |
-| 23 | unidad | el número de tarjeta se enmascara antes del modelo y no aparece en la respuesta | el modelo |
+| 23 | unidad | el número de tarjeta y el de documento se enmascaran antes del modelo y no aparecen en la respuesta | el modelo |
+| 13 | integración | la conversación de un cliente enviada con otro cliente no carga el historial ajeno | el modelo |
+| principio 16 | unidad e integración | con una credencial de prueba, los errores de configuración, de la API y del modelo no la muestran en la respuesta ni en el registro | el modelo |
 | control de turnos | unidad | `confirmar_cambio` en el mismo turno de la propuesta se rechaza | el modelo |
 | 16, 21 y diálogos 1 a 3 | verificación manual | idioma, negativa a descuentos y contenido de las respuestas | nada; modelo real |
+| casos borde de la spec | verificación manual | preguntar cuál reserva si hay varias (Bruno), fechas relativas, quejas formales, pedidos fuera de alcance y conversación nueva al cambiar de cliente | nada; modelo real |
 
 - En las pruebas, la API de reservas corre dentro del mismo proceso con una base en memoria. Es real, no simulada, porque las reglas de negocio son lo que se prueba.
 - El checkpointer en pruebas es el de memoria de LangGraph; el de Redis se verifica en la ejecución con `docker compose`.
@@ -218,8 +223,8 @@ Cada par de tareas sigue el orden prueba primero, implementación después: la p
 | ID | [P] | Tarea | Comprobación de terminado | Depende de | Criterio | Riesgo |
 | --- | --- | --- | --- | --- | --- | --- |
 | T001 |  | Crear el esqueleto del proyecto: `pyproject.toml`, `uv.lock`, paquetes `agente/` y `reservas/`, ruff, mypy, pytest con cobertura y flujo de CI | `uv run ruff format --check . && uv run ruff check . && uv run mypy agente reservas && uv run pytest` termina con código 0 | — | CA1 | 2 |
-| T002 | [P] | Comprobar que el checkpointer de Redis funciona con la imagen `redis:8` | `docker run -d -p 6379:6379 redis:8` y `uv run python scripts/probar_redis.py` guarda y recupera un estado | T001 | CA1 | 1 |
-| T003 | [P] | Escribir la prueba de los datos de prueba relativos a la fecha | `uv run pytest tests/reservas/test_datos.py` falla porque no existe el módulo | T001 | CA3 | 1 |
+| T002 | [P] | Comprobar que el checkpointer de Redis funciona con la imagen `redis:8` | con `docker run -d -p 6379:6379 redis:8`, `uv run pytest -m redis tests/test_redis.py` guarda y recupera un estado; sin la marca, `uv run pytest` lo omite | T001 | CA1 | 1 |
+| T003 | [P] | Escribir la prueba de los datos de prueba relativos a la fecha, con las dos reservas de Bruno | `uv run pytest tests/reservas/test_datos.py` falla porque no existe el módulo | T001 | CA3 | 1 |
 | T004 |  | Implementar entidades, base SQLite y carga de datos de prueba | `uv run pytest tests/reservas/test_datos.py` en verde | T003 | CA3 | 1 |
 | T005 |  | Escribir las pruebas de contrato de consulta: listar, ver, disponibilidad, cotizar y forma de error | `uv run pytest tests/reservas/test_consultas.py` falla porque no existen las rutas | T004 | CA3, CA4, CA5, CA13 | 1 |
 | T006 |  | Implementar las rutas de consulta, el cálculo de precios y los errores | `uv run pytest tests/reservas/test_consultas.py` en verde; una reserva de otro cliente responde 404 | T005 | CA3, CA4, CA5, CA13 | 1 |
@@ -228,20 +233,21 @@ Cada par de tareas sigue el orden prueba primero, implementación después: la p
 | T009 |  | Escribir las pruebas de contrato de confirmación: aplicación atómica, precio cambiado, propuesta vencida y doble confirmación | `uv run pytest tests/reservas/test_confirmacion.py` falla porque no existe la ruta | T008 | CA8, CA10, CA19 | 1 |
 | T010 |  | Implementar la confirmación con revalidación y transacción | `uv run pytest tests/reservas/test_confirmacion.py` en verde; en el caso de Bruno el saldo baja exactamente una tarifa diaria | T009 | CA8, CA10, CA19 | 1 |
 | T011 | [P] | Escribir las pruebas de configuración del agente | `uv run pytest tests/agente/test_configuracion.py` falla porque no existe el módulo | T001 | CA2 | 1 |
-| T012 | [P] | Implementar la validación del `.env` y la fábrica del modelo | `uv run pytest tests/agente/test_configuracion.py` en verde; sin credencial el mensaje nombra la variable | T011 | CA2 | 1 |
+| T012 | [P] | Implementar la validación del `.env` y la fábrica del modelo | `uv run pytest tests/agente/test_configuracion.py` en verde; sin credencial el mensaje nombra la variable y nunca muestra el valor de otra | T011 | CA2 | 1 |
 | T013 |  | Escribir las pruebas de herramientas contra la API real en el mismo proceso | `uv run pytest tests/agente/test_herramientas.py` falla porque no existe el módulo | T010, T012 | CA3, CA4, CA5, CA6, CA13, CA14 | 1 |
 | T014 |  | Implementar herramientas, cliente HTTP de reservas y textos de políticas | `uv run pytest tests/agente/test_herramientas.py` en verde; ninguna herramienta acepta `cliente_id` como argumento | T013 | CA3, CA4, CA5, CA6, CA13, CA14 | 1 |
-| T015 | [P] | Escribir las pruebas de enmascarado de tarjetas y mensaje de siniestro | `uv run pytest tests/agente/test_seguridad.py` falla porque no existe el módulo | T001 | CA22, CA23 | 1 |
+| T015 | [P] | Escribir las pruebas de enmascarado de tarjetas y documentos, y del mensaje de siniestro | `uv run pytest tests/agente/test_seguridad.py` falla porque no existe el módulo | T001 | CA22, CA23 | 1 |
 | T016 | [P] | Implementar el enmascarado y el mensaje fijo de siniestro | `uv run pytest tests/agente/test_seguridad.py` en verde | T015 | CA22, CA23 | 1 |
 | T017 |  | Escribir las pruebas del grafo con un modelo simulado | `uv run pytest tests/agente/test_grafo.py` falla porque no existe el grafo | T014, T016 | CA7, CA8, CA9, CA13, CA22, CA23, CA24 | 1 |
 | T018 |  | Implementar el grafo, el control de turnos, el recorte del historial y el prompt del sistema | `uv run pytest tests/agente/test_grafo.py` en verde; confirmar en el mismo turno de la propuesta se rechaza | T017 | CA7, CA8, CA9, CA13, CA22, CA23, CA24 | 1 |
-| T019 |  | Escribir las pruebas de los endpoints del agente y del límite de mensajes | `uv run pytest tests/agente/test_app.py` falla porque no existen las rutas | T018 | CA1, CA15 | 1 |
-| T020 |  | Implementar los endpoints, el límite por cliente y el servido del chat | `uv run pytest tests/agente/test_app.py` en verde; el mensaje 21 del minuto recibe 429 | T019 | CA1, CA15 | 1 |
-| T021 | [P] | Construir el chat web con selector de cliente | se abre en Brave en 375 px y 1280 px sin desborde; cambiar de cliente empieza otra conversación; el aviso de límite se ve; navegable con teclado | T001 | CA1, CA15 | 1 |
+| T019 |  | Escribir las pruebas de los endpoints, del límite de mensajes, del hilo por cliente y de errores sin credenciales | `uv run pytest tests/agente/test_app.py` falla porque no existen las rutas | T018 | CA1, CA13, CA15 | 1 |
+| T020 |  | Implementar los endpoints, el límite por cliente, el hilo por cliente y el servido del chat | `uv run pytest tests/agente/test_app.py` en verde; el mensaje 21 del minuto recibe 429; la conversación de Ana enviada como Diego no muestra nada de Ana; ningún error ni registro contiene la credencial de prueba | T019 | CA1, CA13, CA15 | 1 |
+| T021 | [P] | Construir el chat web con selector de cliente | se abre en Brave en 375 px y 1280 px sin desborde; cambiar de cliente empieza otra conversación; el aviso de límite se ve; navegable con teclado y foco visible; contraste WCAG AA comprobado | T001 | CA1, CA15 | 1 |
 | T022 |  | Escribir `Dockerfile`, `docker-compose.yml` con chequeos de salud y zona horaria, y `.env.example` | con `.env` completo, `docker compose up -d` deja `/salud` en ok y `/api/clientes` devuelve 4 clientes; sin la credencial, el agente termina con un mensaje que nombra la variable | T020, T021, T002 | CA1, CA2 | 2 |
 | T023 |  | Escribir la sección de arranque del README | siguiendo solo el README en una copia limpia del repositorio, el chat queda disponible | T022 | CA1 | 0 |
-| T024 |  | Verificar con el modelo real los tres diálogos y los criterios de comportamiento | transcripciones guardadas en `02-DOCS/wiki/sdd/verificacion/consultas-y-cambio-de-devolucion.md`; cada criterio marcado como cumple o no cumple | T023 | CA3, CA4, CA5, CA6, CA16, CA21 | 0 |
-| T025 |  | Pasar todas las comprobaciones | todas las filas anteriores cumplidas; `uv run ruff format --check . && uv run ruff check . && uv run mypy agente reservas && uv run pytest --cov=agente --cov=reservas --cov-fail-under=80` termina con código 0 | todas | todos | — |
+| T024 |  | Verificar con el modelo real los tres diálogos, los criterios de comportamiento y los casos borde de la spec | transcripciones guardadas en `02-DOCS/wiki/sdd/verificacion/consultas-y-cambio-de-devolucion.md`; cada criterio y cada caso borde marcado como cumple o no cumple | T023 | CA3, CA4, CA5, CA6, CA16, CA21 | 0 |
+| T026 |  | Actualizar `02-DOCS/diseno.md` con las herramientas, rutas, reglas y la estructura de carpetas de la fase 1 | el diseño nombra las ocho herramientas, las rutas de propuesta y confirmación, el hilo por cliente y no contradice el plan | T022 | todos | 0 |
+| T025 |  | Pasar todas las comprobaciones | todas las demás filas cumplidas, incluida T026; `uv run ruff format --check . && uv run ruff check . && uv run mypy agente reservas && uv run pytest --cov=agente --cov=reservas --cov-fail-under=80` termina con código 0 | todas | todos | — |
 
 `REVIEW.md` marca `agente/herramientas.py`, `docker-compose.yml` y `.env.example` como rutas que siempre revisa una persona, así que T014 y T022 esperan la revisión del responsable aunque el riesgo calculado sea menor.
 
@@ -281,9 +287,10 @@ Cada par de tareas sigue el orden prueba primero, implementación después: la p
 - Errores de red o de la API: se devuelve el mensaje legible, nunca una excepción.
 
 **T018 — Interfaces**
-- Consume: herramientas de T014; `enmascarar_tarjetas(texto: str) -> str` y `MENSAJE_SINIESTRO_CON_HERIDOS`, `MENSAJE_SINIESTRO_SIN_HERIDOS` de T016.
+- Consume: herramientas de T014; `enmascarar_datos(texto: str) -> str` y `MENSAJE_SINIESTRO_CON_HERIDOS`, `MENSAJE_SINIESTRO_SIN_HERIDOS` de T016.
 - Produce:
   - `EstadoConversacion(TypedDict)`: `cliente_id: str`, `messages: list`, `propuesta_pendiente: {id: str, turno: int} | None`, `turno: int`
+  - `enmascarar_datos(texto: str) -> str` (T016) reemplaza números de tarjeta y de documento antes de guardar el mensaje
   - `construir_grafo(modelo, checkpointer) -> CompiledGraph`
   - `confirmar_cambio` se rechaza si `propuesta_pendiente.turno == turno`.
   - la salida de `informar_siniestro` se envía al cliente sin pasar otra vez por el modelo.
@@ -294,12 +301,13 @@ Cada par de tareas sigue el orden prueba primero, implementación después: la p
   - `POST /api/chat {cliente_id, conversacion_id, mensaje}` → `200 {respuesta}` | `429 limite_de_mensajes` | `422 cliente_invalido`
   - `GET /api/clientes` → `200 [{cliente_id, nombre, situacion}]`
   - `GET /salud` → `200 {"estado": "ok"}`
+  - el grafo se invoca con `thread_id = f"{cliente_id}:{conversacion_id}"`; si el estado recuperado trae otro `cliente_id`, se descarta
 
 ## Previsión de revisión
 
 | Dimensión | Previsión | Por qué |
 | --- | --- | --- |
-| Líneas cambiadas | entre 2.500 y 3.500 | 25 tareas; la mitad son pruebas |
+| Líneas cambiadas | entre 2.500 y 3.500 | 26 tareas; la mitad son pruebas |
 | Archivos y áreas | unos 35, en cuatro áreas | API de reservas, agente, chat web, entrega con Docker |
 | Riesgo | máximo nivel 2; dos tareas de nivel 2 (T001 por el CI y T022 por los secretos) | las de nivel 2 esperan la aprobación del responsable |
-| Entrega sugerida | un commit por bloque, directo en `main`: reservas (T003 a T010), agente (T011 a T020), chat y entrega (T021 a T023), verificación (T024 y T025) | supera las 400 líneas del presupuesto de revisión, así que se divide; el responsable trabaja directo en `main` |
+| Entrega sugerida | un commit por bloque, directo en `main`: reservas (T003 a T010), agente (T011 a T020), chat y entrega (T021 a T023), verificación y diseño (T024, T026 y T025) | supera las 400 líneas del presupuesto de revisión, así que se divide; el responsable trabaja directo en `main` |

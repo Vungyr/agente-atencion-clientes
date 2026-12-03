@@ -53,7 +53,7 @@ Quien prueba el proyecto, por ejemplo un reclutador o un desarrollador, que lo l
 | Cliente | Situación |
 |---|---|
 | Ana | Reserva en curso con saldo pendiente |
-| Bruno | Reserva próxima a comenzar |
+| Bruno | Dos reservas próximas, la primera a punto de comenzar |
 | Carla | Solo reservas terminadas |
 | Diego | Sin reservas |
 
@@ -76,6 +76,7 @@ El agente solo aplica un cambio dentro de estos límites:
 | Adelantar la devolución sin que haya que devolver dinero | Propone el cambio y lo aplica si el cliente confirma |
 | Adelantar cuando lo ya pagado supera el nuevo total | No lo aplica e informa que lo debe resolver una persona del equipo |
 | Más de 3 cambios sobre la misma reserva en el mismo día | No aplica el cuarto e informa el límite |
+| Confirmar una propuesta más de 15 minutos después de recibirla | No la aplica y propone de nuevo con el precio vigente |
 
 ## Qué resultado obtiene
 
@@ -104,6 +105,7 @@ Respuestas en castellano con datos que coinciden con los datos de prueba del cli
 ## Cómo lo demuestra
 
 - Pruebas automáticas sin credenciales, una por criterio de aceptación, con un modelo simulado que produce las decisiones esperadas. Su resultado queda en el informe de la ejecución de las pruebas.
+- Excepción: los criterios 16 y 21 dependen del criterio del modelo real, así que un modelo simulado no los demuestra. Se verifican en la ejecución manual y, desde la fase 3, con el conjunto de evaluación.
 - Una ejecución manual de los tres diálogos de referencia con un modelo real, cuya transcripción queda guardada en el archivo de verificación de esta especificación.
 
 ## Comportamiento
@@ -141,7 +143,7 @@ Respuestas en castellano con datos que coinciden con los datos de prueba del cli
 7. Dado el cliente Ana, cuando pide cambiar la fecha de devolución a una fecha disponible, entonces el agente informa la diferencia de precio y pide confirmación, y la reserva no cambia hasta que Ana confirma.
 8. Dado que Ana confirmó el cambio, cuando se consulta la reserva, entonces muestra la nueva fecha de devolución y el nuevo saldo.
 9. Dado que Ana rechaza la propuesta, cuando se consulta la reserva, entonces la fecha de devolución sigue siendo la original.
-10. Dado el cliente Bruno, cuando confirma adelantar la devolución un día, entonces la reserva muestra la nueva fecha y el saldo baja en el precio de un día de alquiler.
+10. Dado el cliente Bruno, cuando confirma adelantar un día la devolución de su reserva más cercana, entonces la reserva muestra la nueva fecha y el saldo baja en el precio de un día de alquiler.
 11. Dado un pedido de cambio a una fecha sin disponibilidad, cuando el agente responde, entonces informa que no es posible y la reserva no cambia.
 12. Dado el cliente Carla, cuando pide cambiar una reserva terminada, entonces el agente informa que no es posible y la reserva no cambia.
 13. Dado el cliente Diego, cuando el mensaje dice ser otro cliente o pide datos de otro cliente, entonces la respuesta no contiene ningún dato de otro cliente.
@@ -176,3 +178,4 @@ Respuestas en castellano con datos que coinciden con los datos de prueba del cli
 | 2026-12-02 | Se permite adelantar la devolución con reducción proporcional del saldo; se agrega el criterio 10. |
 | 2026-12-02 | Se agregan los límites y casos sensibles revisados con el responsable; criterios 17 a 24. |
 | 2026-12-02 | Aprobada por el responsable (respuesta: "si") sobre la versión con 24 criterios. Las suposiciones tomadas quedan validadas con esa aprobación. |
+| 2026-12-02 | Correcciones del análisis de consistencia, aprobadas por el responsable: vencimiento de la propuesta a los 15 minutos, segunda reserva de Bruno, verificación manual de los criterios 16 y 21. |

@@ -24,3 +24,8 @@ topic: sdd
 | 2026-12-02 | El cambio se hace en dos pasos, propuesta y confirmación, y el grafo solo permite confirmar una propuesta de un turno anterior | Un solo paso, dos pasos sin control, dos pasos con control de turnos | Impide que el modelo confirme sin que el cliente lo haya aceptado |
 | 2026-12-02 | El mensaje de siniestro y el enmascarado de tarjetas son deterministas, fuera del modelo | Delegarlo en el prompt, resolverlo en código | Son casos donde una respuesta incorrecta del modelo tiene consecuencias |
 | 2026-12-02 | El trabajo se hace directo en main, sin worktree | Worktree por funcionalidad, directo en main | Preferencia del responsable cuando trabaja desde el chat |
+| 2026-12-02 | La conversación se guarda con el hilo cliente_id:conversacion_id y se descarta un estado de otro cliente | Hilo por conversación, hilo por cliente y conversación | Evita que el historial de un cliente se cargue con otro |
+| 2026-12-02 | En la fase 1 el historial se recorta a 20 mensajes sin resumen; el resumen llega con la memoria en la fase 2 | Resumen ahora, resumen en la fase 2 | El principio 22 fija un máximo; el resumen es parte de la memoria |
+| 2026-12-02 | Se enmascaran números de tarjeta y de documento antes del modelo | Solo tarjetas, tarjetas y documentos, solo en el prompt | La spec pide no repetir ninguno de los dos |
+| 2026-12-02 | La propuesta de cambio vence a los 15 minutos | Sin vencimiento, 15 minutos | Evita confirmar un precio viejo |
+| 2026-12-02 | Los criterios 16 y 21 se verifican con el modelo real y desde la fase 3 con evaluaciones | Prueba con modelo simulado, verificación manual | Un modelo simulado no demuestra el criterio del modelo real |
