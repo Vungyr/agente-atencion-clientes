@@ -35,7 +35,7 @@ Se necesita Docker con Compose 2.24 o posterior. Docker Desktop actual ya lo inc
    docker compose up -d
    ```
 
-4. Abra <http://localhost:8000> en el navegador, elija un cliente y escriba su consulta.
+4. Abra <http://localhost:8000> en el navegador, ingrese con una de las cuentas de prueba y escriba su consulta.
 
 Si falta una variable, el agente se detiene y el mensaje indica cuál es. Se ve con:
 
@@ -49,14 +49,16 @@ Para detener todo:
 docker compose down
 ```
 
-### Clientes de prueba
+### Cuentas de prueba
 
-| Cliente | Situación |
-|---|---|
-| Ana | Reserva en curso con saldo pendiente |
-| Bruno | Dos reservas próximas |
-| Carla | Solo reservas terminadas |
-| Diego | Sin reservas |
+Todas usan la contraseña `demo`. La pantalla de ingreso las muestra, con un botón para entrar con cada una.
+
+| Usuario | Cliente | Situación |
+|---|---|---|
+| `ana@ejemplo.com` | Ana | Reserva en curso con saldo pendiente |
+| `bruno@ejemplo.com` | Bruno | Dos reservas próximas |
+| `carla@ejemplo.com` | Carla | Solo reservas terminadas |
+| `diego@ejemplo.com` | Diego | Sin reservas |
 
 Las reservas se crean al arrancar, con fechas relativas al día de hoy. Cada vez que el servicio de reservas se reinicia, los datos vuelven a su estado inicial y se pierden los cambios hechos desde el chat. Si los servicios quedan encendidos varios días, el estado de las reservas avanza con el calendario. Por ejemplo, una reserva próxima pasa a estar en curso. Para empezar de cero:
 
@@ -64,7 +66,9 @@ Las reservas se crean al arrancar, con fechas relativas al día de hoy. Cada vez
 docker compose restart reservas
 ```
 
-Cambiar de cliente en el chat, o pulsar **Nueva conversación**, empieza una conversación sin historial.
+Pulsar **Nueva conversación**, o salir e ingresar con otra cuenta, empieza una conversación sin historial. La sesión dura 8 horas y se cierra al reiniciar el agente.
+
+A la derecha del chat, el **registro del agente** muestra cada herramienta que usó en cada mensaje, con lo que pidió y la respuesta del sistema de reservas.
 
 ## Reglas del cambio de devolución
 
@@ -97,4 +101,5 @@ uv run pytest -m redis
 
 - La credencial solo se lee de `.env`. Ese archivo no se sube al repositorio y no se copia a la imagen de Docker.
 - Los errores del modelo se registran solo por su tipo, sin el texto del proveedor.
+- El cliente sale de una cookie de sesión firmada por el servidor, que el navegador no puede leer ni modificar. El cliente nunca viaja en el mensaje.
 - `docker compose config` y `docker inspect` muestran las variables de entorno sin ocultar, así que la salida de esos comandos no se debe compartir.

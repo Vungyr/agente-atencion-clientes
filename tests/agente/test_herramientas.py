@@ -307,6 +307,8 @@ def test_si_el_precio_cambio_hay_que_confirmar_la_nueva_en_otro_turno(
     resultado = ejecutar("confirmar_cambio", turno=2, propuesta_pendiente=mostrada(vieja))
 
     assert "El precio cambió" in texto(resultado)
+    # El id de la propuesta nueva no se muestra: el modelo no puede usarlo ni llega al navegador.
+    assert '"id"' not in texto(resultado)
     nueva = resultado["propuesta_pendiente"]
     assert nueva["id"] != vieja["id"] and nueva["turno"] == 2
     assert base.obtener_reserva("ana", "R-1001").devolucion == HOY + timedelta(days=3)  # type: ignore[union-attr]

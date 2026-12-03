@@ -3,54 +3,116 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Rentar Autos · Atención al cliente</title>
+  <title>Rentar Autos · Agente de atención al cliente</title>
+  <meta name="description" content="Demostración de un agente que consulta y cambia reservas de alquiler de autos, con el registro de cada herramienta que usa.">
   <link rel="icon" href="data:,">
+  <link rel="preload" href="fuentes/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="estilos.css">
   <script src="chat.js" defer></script>
 </head>
 <body>
   <a class="saltar" href="#mensaje">Ir al mensaje</a>
 
-  <header class="encabezado">
-    <div class="encabezado__marca">
-      <h1>Rentar Autos</h1>
-      <p>Atención al cliente</p>
-    </div>
-    <div class="selector">
-      <label for="cliente">Cliente de prueba</label>
-      <select id="cliente" aria-describedby="situacion" disabled>
-        <option>Cargando clientes…</option>
-      </select>
-      <p id="situacion" class="selector__situacion"></p>
+  <header class="barra">
+    <p class="barra__marca">Rentar Autos</p>
+    <p class="barra__texto">Agente de atención al cliente, versión de demostración</p>
+    <div id="sesion" class="barra__sesion" hidden>
+      <p class="barra__cliente">Sesión de <span id="sesion-nombre"></span></p>
+      <button type="button" id="abrir-registro" class="tecla tecla--chica barra__registro" aria-controls="panel-registro" aria-expanded="false">
+        Registro <span id="contador-pasos" class="num">0</span>
+      </button>
+      <button type="button" id="salir" class="tecla tecla--chica">Cerrar sesión</button>
     </div>
   </header>
 
-  <main class="chat">
-    <div class="chat__barra">
-      <p id="estado-conversacion" class="chat__titulo">Conversación nueva</p>
-      <button type="button" id="nueva" class="boton boton--secundario">Nueva conversación</button>
+  <!-- Ingreso -->
+  <main id="ingreso" class="ingreso" aria-labelledby="titulo-ingreso">
+    <div class="ingreso__formulario corte">
+      <h1 id="titulo-ingreso">Ingresar</h1>
+      <p class="ingreso__texto">Un agente que consulta y cambia reservas de alquiler de autos. Ingrese como uno de los clientes de prueba.</p>
+      <noscript><p class="estado estado--error">Esta demostración necesita JavaScript.</p></noscript>
+      <form id="formulario-ingreso" class="campos" novalidate>
+        <div class="campo">
+          <label for="usuario">Usuario</label>
+          <input id="usuario" name="usuario" type="email" autocomplete="username" spellcheck="false" required>
+        </div>
+        <div class="campo">
+          <label for="clave">Contraseña</label>
+          <input id="clave" name="clave" type="password" autocomplete="current-password" required>
+        </div>
+        <p id="error-ingreso" class="estado estado--error" role="alert"></p>
+        <button type="submit" id="ingresar" class="tecla tecla--principal">Ingresar</button>
+      </form>
     </div>
 
-    <div class="mensajes" id="contenedor-mensajes" tabindex="0" aria-label="Historial de la conversación">
-      <div id="vacio" class="vacio">
-        <p>Escriba su consulta sobre reservas, fechas, precios o políticas.</p>
-        <p>Por ejemplo, «¿Cuándo tengo que devolver el auto?» o «Quiero devolverlo dos días más tarde».</p>
-      </div>
-      <ol id="mensajes" class="mensajes__lista" role="log" aria-live="polite" aria-label="Mensajes"></ol>
-    </div>
-
-    <p id="escribiendo" class="escribiendo" aria-live="polite"></p>
-    <p id="aviso" class="aviso" role="alert"></p>
-
-    <form id="formulario" class="formulario" novalidate>
-      <label for="mensaje" class="formulario__etiqueta">Mensaje</label>
-      <div class="formulario__fila">
-        <textarea id="mensaje" name="mensaje" rows="2" maxlength="2000"
-          aria-describedby="ayuda" autocomplete="off"></textarea>
-        <button type="submit" id="enviar" class="boton">Enviar</button>
-      </div>
-      <p id="ayuda" class="formulario__ayuda">En computadora, Enter envía el mensaje y Shift + Enter agrega una línea.</p>
-    </form>
+    <section class="cuentas" aria-labelledby="titulo-cuentas">
+      <h2 id="titulo-cuentas">Cuentas de prueba</h2>
+      <p class="cuentas__nota">Todas usan la contraseña <code id="clave-de-prueba">demo</code>. Cada cliente ve solo sus reservas.</p>
+      <table class="tabla">
+        <thead>
+          <tr><th scope="col">Cliente</th><th scope="col">Usuario</th><th scope="col">Situación</th><th scope="col"><span class="visually-hidden">Acción</span></th></tr>
+        </thead>
+        <tbody id="cuentas">
+          <tr class="tabla__cargando"><td colspan="4">Cargando las cuentas…</td></tr>
+        </tbody>
+      </table>
+    </section>
   </main>
+
+  <!-- Consola -->
+  <div id="consola" class="consola" hidden>
+    <aside class="lateral" aria-labelledby="titulo-cliente">
+      <h2 id="titulo-cliente">Sus reservas</h2>
+      <p id="situacion" class="lateral__nota"></p>
+      <ul id="reservas" class="reservas" aria-live="polite"></ul>
+
+      <h2 class="lateral__titulo" id="titulo-sugerencias">Para probar</h2>
+      <ul id="sugerencias" class="sugerencias" aria-labelledby="titulo-sugerencias"></ul>
+    </aside>
+
+    <main class="chat" aria-labelledby="estado-conversacion">
+      <div class="chat__barra">
+        <h1 id="estado-conversacion">Conversación</h1>
+        <button type="button" id="nueva" class="tecla tecla--chica">Nueva conversación</button>
+      </div>
+
+      <div id="contenedor-mensajes" class="mensajes" tabindex="0" aria-label="Historial de la conversación">
+        <div id="vacio" class="vacio">
+          <h2>Qué puede hacer el agente</h2>
+          <ul class="vacio__lista">
+            <li>Consultar sus reservas, el saldo, la disponibilidad de autos y el precio de un alquiler.</li>
+            <li>Explicar las políticas de seguro, combustible, cancelación, mascotas, conductores y depósito.</li>
+            <li>Cambiar la fecha de devolución. Primero muestra el nuevo precio y aplica el cambio solo si usted lo confirma en otro mensaje.</li>
+            <li>Responder a un choque, un robo o un daño con los pasos a seguir.</li>
+          </ul>
+          <p class="vacio__limite">No crea ni cancela reservas, no cobra y no muestra datos de otros clientes. Las reglas las aplica el sistema de reservas, no el modelo.</p>
+          <p class="vacio__limite">Elija un ejemplo de la izquierda o escriba su propia consulta. A la derecha va a ver cada herramienta que usó el agente.</p>
+        </div>
+        <ol id="mensajes" class="mensajes__lista" role="log" aria-live="polite" aria-label="Mensajes"></ol>
+      </div>
+
+      <p id="escribiendo" class="escribiendo" aria-live="polite"></p>
+      <p id="aviso" class="estado estado--error aviso" role="alert"></p>
+
+      <form id="formulario" class="redactor" novalidate>
+        <label for="mensaje" class="redactor__etiqueta">Mensaje</label>
+        <div class="redactor__fila">
+          <textarea id="mensaje" name="mensaje" rows="1" maxlength="2000" aria-describedby="ayuda" autocomplete="off"></textarea>
+          <button type="submit" id="enviar" class="tecla tecla--principal">Enviar</button>
+        </div>
+        <p id="ayuda" class="redactor__ayuda">En computadora, Enter envía y Shift + Enter agrega una línea.</p>
+      </form>
+    </main>
+
+    <aside id="panel-registro" class="registro" aria-labelledby="titulo-registro">
+      <div class="registro__barra">
+        <h2 id="titulo-registro">Registro del agente</h2>
+        <button type="button" id="cerrar-registro" class="tecla tecla--chica registro__cerrar">Cerrar</button>
+      </div>
+      <p class="registro__nota">Cada herramienta que usó, lo que pidió y lo que respondió el sistema de reservas.</p>
+      <p id="registro-vacio" class="registro__vacio">Todavía no usó ninguna herramienta en esta conversación.</p>
+      <ol id="turnos" class="turnos"></ol>
+    </aside>
+  </div>
 </body>
 </html>

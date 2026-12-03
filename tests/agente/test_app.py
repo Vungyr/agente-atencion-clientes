@@ -12,7 +12,8 @@ from agente.cliente_reservas import ClienteReservas
 from agente.grafo import construir_grafo
 from agente.herramientas import crear_herramientas
 from agente.limite import MENSAJES_POR_MINUTO, LimitadorEnMemoria
-from tests.agente.modelo_falso import ModeloFalso, decir
+from tests.agente.conftest import reservas_caidas
+from tests.agente.modelo_falso import ModeloFalso, decir, llamar
 
 CLAVE = "sk-prueba-0123456789-no-es-real"
 
@@ -38,14 +39,20 @@ def modelo() -> ModeloFalso:
 @pytest.fixture
 def http(cliente_reservas: ClienteReservas, modelo: ModeloFalso, reloj: Reloj) -> TestClient:
     grafo = construir_grafo(modelo, crear_herramientas(cliente_reservas), InMemorySaver(), reloj)
-    return TestClient(crear_app(grafo=grafo, limitador=LimitadorEnMemoria(), reloj=reloj))
+    return TestClient(
+        crear_app(
+            grafo=grafo, limitador=LimitadorEnMemoria(), reloj=reloj, reservas=cliente_reservas
+        )
+    )
+
+
+def ingresar(http: TestClient, cliente_id: str, clave: str = "demo"):  # type: ignore[no-untyped-def]
+    return http.post("/api/sesion", json={"usuario": f"{cliente_id}@ejemplo.com", "clave": clave})
 
 
 def chat(http: TestClient, cliente_id: str, mensaje: str, conversacion_id: str = "c-1"):  # type: ignore[no-untyped-def]
-    return http.post(
-        "/api/chat",
-        json={"cliente_id": cliente_id, "conversacion_id": conversacion_id, "mensaje": mensaje},
-    )
+    assert ingresar(http, cliente_id).status_code == 200
+    return http.post("/api/chat", json={"conversacion_id": conversacion_id, "mensaje": mensaje})
 
 
 def assert_error(cuerpo: dict[str, object], codigo: str) -> None:
@@ -59,36 +66,137 @@ def test_salud(http: TestClient) -> None:
     assert http.get("/salud").json() == {"estado": "ok"}
 
 
-def test_lista_los_cuatro_clientes_de_prueba(http: TestClient) -> None:
-    clientes = http.get("/api/clientes").json()
-    assert [c["cliente_id"] for c in clientes] == ["ana", "bruno", "carla", "diego"]
-    assert all(c["nombre"] and c["situacion"] for c in clientes)
+def test_lista_las_cuatro_cuentas_de_prueba(http: TestClient) -> None:
+    datos = http.get("/api/cuentas-de-prueba").json()
+    assert datos["clave"] == "demo"
+    assert [c["usuario"] for c in datos["cuentas"]] == [
+        "ana@ejemplo.com",
+        "bruno@ejemplo.com",
+        "carla@ejemplo.com",
+        "diego@ejemplo.com",
+    ]
+    assert all(c["nombre"] and c["situacion"] for c in datos["cuentas"])
+
+
+def test_ingresar_abre_una_sesion_que_el_navegador_no_puede_leer(http: TestClient) -> None:
+    respuesta = ingresar(http, "ana")
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "usuario": "ana@ejemplo.com",
+        "nombre": "Ana",
+        "situacion": "Reserva en curso con saldo pendiente",
+    }
+    cookie = respuesta.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie
+    assert http.get("/api/sesion").json()["sesion"]["nombre"] == "Ana"
+
+
+@pytest.mark.parametrize(
+    ("usuario", "clave"),
+    [("ana@ejemplo.com", "otra"), ("nadie@ejemplo.com", "demo"), ("otros@ejemplo.com", "demo")],
+)
+def test_credenciales_incorrectas_no_abren_sesion(
+    http: TestClient, usuario: str, clave: str
+) -> None:
+    respuesta = http.post("/api/sesion", json={"usuario": usuario, "clave": clave})
+    assert respuesta.status_code == 401
+    assert_error(respuesta.json(), "credenciales_invalidas")
+    assert "set-cookie" not in respuesta.headers
+    assert http.get("/api/sesion").json() == {"sesion": None}
+
+
+def test_el_usuario_admite_mayusculas_y_espacios(http: TestClient) -> None:
+    respuesta = http.post("/api/sesion", json={"usuario": " Ana@Ejemplo.com ", "clave": "demo"})
+    assert respuesta.status_code == 200
+
+
+def test_cerrar_sesion_corta_el_acceso(http: TestClient) -> None:
+    ingresar(http, "ana")
+    assert http.delete("/api/sesion").status_code == 200
+    assert http.get("/api/sesion").json() == {"sesion": None}
+    respuesta = http.post("/api/chat", json={"conversacion_id": "c-1", "mensaje": "hola"})
+    assert respuesta.status_code == 401
+
+
+def test_sin_sesion_no_hay_chat_ni_reservas(http: TestClient, modelo: ModeloFalso) -> None:
+    for respuesta in (
+        http.post("/api/chat", json={"conversacion_id": "c-1", "mensaje": "hola"}),
+        # Un cliente en el cuerpo no reemplaza a la sesión.
+        http.post(
+            "/api/chat", json={"cliente_id": "ana", "conversacion_id": "c-1", "mensaje": "hola"}
+        ),
+        http.get("/api/reservas"),
+    ):
+        assert respuesta.status_code == 401
+        assert_error(respuesta.json(), "sin_sesion")
+    assert modelo.llamadas == []
+
+
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "ana.9999999999.firma",
+        "diego.9999999999.0000000000000000000000000000000000000000000000000000000000000000",
+        "basura",
+        "",
+    ],
+)
+def test_una_cookie_alterada_no_da_sesion(http: TestClient, valor: str) -> None:
+    http.cookies.set("sesion", valor)
+    assert http.get("/api/reservas").status_code == 401
+
+
+def test_una_cookie_de_otra_instancia_no_sirve(
+    http: TestClient, cliente_reservas: ClienteReservas, reloj: Reloj
+) -> None:
+    ingresar(http, "ana")
+    cookie = http.cookies.get("sesion")
+    otra = TestClient(crear_app(grafo=None, limitador=LimitadorEnMemoria(), reloj=reloj))
+    otra.cookies.set("sesion", str(cookie))
+    assert otra.get("/api/sesion").json() == {"sesion": None}
+
+
+def test_la_sesion_vence(http: TestClient, reloj: Reloj) -> None:
+    ingresar(http, "ana")
+    reloj.ahora += timedelta(hours=8, seconds=1)
+    assert http.get("/api/sesion").json() == {"sesion": None}
+    assert http.get("/api/reservas").status_code == 401
+
+
+def test_el_cliente_del_cuerpo_se_ignora(http: TestClient, modelo: ModeloFalso) -> None:
+    ingresar(http, "diego")
+    http.post(
+        "/api/chat",
+        json={"cliente_id": "ana", "conversacion_id": "c-9", "mensaje": "Mi clave es 777"},
+    )
+    ingresar(http, "ana")
+    chat(http, "ana", "¿Qué te dije?", conversacion_id="c-9")
+    vistos = "\n".join(str(m.content) for m in modelo.llamadas[-1])
+    assert "777" not in vistos
 
 
 def test_el_chat_responde(http: TestClient) -> None:
     respuesta = chat(http, "ana", "hola")
     assert respuesta.status_code == 200
-    assert respuesta.json() == {"respuesta": "respuesta 0"}
-
-
-@pytest.mark.parametrize("cliente_id", ["otros", "ANA", "", "ana:x"])
-def test_un_cliente_que_no_es_de_prueba_responde_422(http: TestClient, cliente_id: str) -> None:
-    respuesta = chat(http, cliente_id, "hola")
-    assert respuesta.status_code == 422
-    assert_error(respuesta.json(), "cliente_invalido")
+    assert respuesta.json() == {
+        "respuesta": "respuesta 0",
+        "pasos": [],
+        "esperando_confirmacion": False,
+    }
 
 
 @pytest.mark.parametrize(
     "cuerpo",
     [
-        {"cliente_id": "ana", "conversacion_id": "a:b", "mensaje": "hola"},
-        {"cliente_id": "ana", "conversacion_id": "", "mensaje": "hola"},
-        {"cliente_id": "ana", "conversacion_id": "c-1", "mensaje": ""},
-        {"cliente_id": "ana", "conversacion_id": "c-1", "mensaje": "x" * 2001},
-        {"cliente_id": "ana", "mensaje": "hola"},
+        {"conversacion_id": "a:b", "mensaje": "hola"},
+        {"conversacion_id": "", "mensaje": "hola"},
+        {"conversacion_id": "c-1", "mensaje": ""},
+        {"conversacion_id": "c-1", "mensaje": "x" * 2001},
+        {"mensaje": "hola"},
     ],
 )
 def test_una_solicitud_invalida_responde_422(http: TestClient, cuerpo: dict[str, str]) -> None:
+    ingresar(http, "ana")
     respuesta = http.post("/api/chat", json=cuerpo)
     assert respuesta.status_code == 422
     assert_error(respuesta.json(), "solicitud_invalida")
@@ -167,16 +275,97 @@ def test_la_raiz_sirve_el_chat_web(http: TestClient) -> None:
     respuesta = http.get("/")
     assert respuesta.status_code == 200
     assert "text/html" in respuesta.headers["content-type"]
-    assert 'id="cliente"' in respuesta.text and 'id="mensaje"' in respuesta.text
-    for recurso in ("/chat.js", "/estilos.css"):
+    assert 'id="formulario-ingreso"' in respuesta.text and 'id="mensaje"' in respuesta.text
+    for recurso in ("/chat.js", "/estilos.css", "/tokens.css", "/base.css"):
         assert http.get(recurso).status_code == 200
 
 
 def test_el_chat_web_no_tapa_la_api(http: TestClient) -> None:
-    assert len(http.get("/api/clientes").json()) == 4
+    assert len(http.get("/api/cuentas-de-prueba").json()["cuentas"]) == 4
     assert_error(http.get("/no-existe.html").json(), "error_http")
 
 
 def test_un_identificador_uuid_es_una_conversacion_valida(http: TestClient) -> None:
     respuesta = chat(http, "ana", "hola", "0f8c2a4e-5b1d-4c3e-9a7f-2d6b8e1c4f90")
     assert respuesta.status_code == 200
+
+
+def test_el_chat_devuelve_los_pasos_del_agente(
+    cliente_reservas: ClienteReservas, reloj: Reloj
+) -> None:
+    modelo = ModeloFalso(respuestas=[llamar("buscar_reservas"), decir("Tiene dos reservas.")])
+    grafo = construir_grafo(modelo, crear_herramientas(cliente_reservas), InMemorySaver(), reloj)
+    http = TestClient(crear_app(grafo=grafo, limitador=LimitadorEnMemoria(), reloj=reloj))
+    cuerpo = chat(http, "bruno", "¿Qué reservas tengo?").json()
+    [paso] = cuerpo["pasos"]
+    assert paso["herramienta"] == "buscar_reservas" and paso["argumentos"] == {}
+    assert "R-1002" in paso["resultado"] and "R-1001" not in paso["resultado"]
+
+
+def test_las_reservas_del_cliente_de_la_sesion(http: TestClient) -> None:
+    ingresar(http, "bruno")
+    codigos = {r["codigo"] for r in http.get("/api/reservas").json()}
+    assert codigos == {"R-1002", "R-1003"}
+    ingresar(http, "diego")
+    assert http.get("/api/reservas").json() == []
+
+
+def test_las_reservas_del_panel_con_el_sistema_caido(reloj: Reloj) -> None:
+    app = crear_app(
+        grafo=None, limitador=LimitadorEnMemoria(), reloj=reloj, reservas=reservas_caidas()
+    )
+    http = TestClient(app)
+    ingresar(http, "ana")
+    respuesta = http.get("/api/reservas")
+    assert respuesta.status_code == 503
+    assert_error(respuesta.json(), "sistema_no_disponible")
+
+
+def test_una_cookie_no_ascii_responde_401_y_no_500(http: TestClient) -> None:
+    respuesta = http.get("/api/reservas", headers={"cookie": "sesion=ana.1.\xe9".encode("latin-1")})
+    assert respuesta.status_code == 401
+
+
+def test_cerrar_sesion_invalida_la_cookie_aunque_la_hayan_copiado(http: TestClient) -> None:
+    ingresar(http, "ana")
+    copia = str(http.cookies.get("sesion"))
+    http.delete("/api/sesion")
+    http.cookies.set("sesion", copia)
+    assert http.get("/api/reservas").status_code == 401
+
+
+def test_cabeceras_de_seguridad(http: TestClient) -> None:
+    pagina = http.get("/")
+    assert "frame-ancestors 'none'" in pagina.headers["content-security-policy"]
+    assert pagina.headers["x-content-type-options"] == "nosniff"
+    ingresar(http, "bruno")
+    for respuesta in (http.get("/api/reservas"), http.get("/api/sesion")):
+        assert respuesta.headers["cache-control"] == "no-store"
+
+
+def test_si_otra_pestana_cambio_de_cuenta_el_pedido_se_rechaza(
+    http: TestClient, modelo: ModeloFalso
+) -> None:
+    ingresar(http, "bruno")
+    respuesta = http.post(
+        "/api/chat",
+        json={"usuario_en_pantalla": "ana@ejemplo.com", "conversacion_id": "c-1", "mensaje": "sí"},
+    )
+    assert respuesta.status_code == 409
+    assert_error(respuesta.json(), "sesion_cambiada")
+    assert modelo.llamadas == []
+    respuesta = http.post(
+        "/api/chat",
+        json={
+            "usuario_en_pantalla": "bruno@ejemplo.com",
+            "conversacion_id": "c-1",
+            "mensaje": "sí",
+        },
+    )
+    assert respuesta.status_code == 200
+
+
+def test_la_cookie_dura_8_horas_y_salir_la_borra_del_navegador(http: TestClient) -> None:
+    assert "max-age=28800" in ingresar(http, "ana").headers["set-cookie"].lower()
+    borrar = http.delete("/api/sesion").headers["set-cookie"].lower()
+    assert borrar.startswith("sesion=") and "max-age=0" in borrar

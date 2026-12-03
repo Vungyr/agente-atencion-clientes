@@ -8,10 +8,13 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agente.cliente_reservas import ClienteReservas
 from agente.grafo import (
+    LARGO_DEL_RESULTADO,
     MAXIMO_DE_MENSAJES,
     MAXIMO_DE_RONDAS,
     RESPUESTA_SIN_CIERRE,
     construir_grafo,
+    ejecutar_turno,
+    pasos_del_turno,
     recortar,
     responder,
     sanear,
@@ -306,3 +309,118 @@ def test_una_respuesta_vacia_se_reemplaza(
         responder(armar(cliente_reservas, modelo, ahora), "ana", "c1", "hola")
         == RESPUESTA_SIN_CIERRE
     )
+
+
+def test_el_turno_devuelve_los_pasos_y_si_espera_confirmacion(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(
+        respuestas=[
+            llamar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}),
+            decir("¿Confirma el cambio?"),
+            llamar("confirmar_cambio", id_="2"),
+            decir("Listo."),
+        ]
+    )
+    grafo = armar(cliente_reservas, modelo, ahora)
+
+    primera = ejecutar_turno(grafo, "ana", "c1", "Quiero devolverlo dos días más tarde")
+    assert primera.esperando_confirmacion
+    [paso] = primera.pasos
+    assert paso.herramienta == "proponer_cambio_devolucion"
+    assert paso.argumentos == {"codigo": "R-1001", "nueva_fecha": dia(5)}
+    assert '"nuevo_total"' in paso.resultado and '"id"' not in paso.resultado
+
+    segunda = ejecutar_turno(grafo, "ana", "c1", "Sí, confirmo")
+    assert not segunda.esperando_confirmacion
+    # Solo los pasos de este turno, no los del anterior.
+    assert [p.herramienta for p in segunda.pasos] == ["confirmar_cambio"]
+
+
+def test_un_turno_sin_herramientas_no_tiene_pasos(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(respuestas=[AIMessage(content=[{"type": "text", "text": "Hola"}])])
+    respuesta = ejecutar_turno(armar(cliente_reservas, modelo, ahora), "ana", "c1", "hola")
+    # El contenido en bloques, como lo devuelve Anthropic, se convierte en texto.
+    assert respuesta.texto == "Hola"
+    assert respuesta.pasos == []
+
+
+def test_una_propuesta_de_un_turno_anterior_no_queda_esperando(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(
+        respuestas=[
+            llamar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}),
+            decir("¿Confirma el cambio?"),
+            decir("Entendido, no lo cambio."),
+            decir("Se permiten mascotas."),
+        ]
+    )
+    grafo = armar(cliente_reservas, modelo, ahora)
+    assert ejecutar_turno(
+        grafo, "ana", "c1", "Quiero devolverlo dos días más tarde"
+    ).esperando_confirmacion
+    assert not ejecutar_turno(grafo, "ana", "c1", "No, dejalo").esperando_confirmacion
+    assert not ejecutar_turno(grafo, "ana", "c1", "¿Puedo llevar mascotas?").esperando_confirmacion
+
+
+def test_el_siniestro_quita_del_contenido_los_bloques_de_las_otras_llamadas(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    pedido = AIMessage(
+        content=[
+            {"type": "text", "text": "Lo ayudo."},
+            {"type": "tool_use", "id": "t1", "name": "buscar_reservas", "input": {}},
+            {
+                "type": "tool_use",
+                "id": "t2",
+                "name": "informar_siniestro",
+                "input": {"hay_heridos": True},
+            },
+        ],
+        tool_calls=[
+            {"name": "buscar_reservas", "args": {}, "id": "t1"},
+            {"name": "informar_siniestro", "args": {"hay_heridos": True}, "id": "t2"},
+        ],
+    )
+    grafo = armar(cliente_reservas, ModeloFalso(respuestas=[pedido]), ahora)
+    ejecutar_turno(grafo, "ana", "c1", "Choqué y hay un herido")
+    estado = grafo.get_state({"configurable": {"thread_id": "ana:c1"}}).values
+    llamada = next(m for m in estado["messages"] if isinstance(m, AIMessage) and m.tool_calls)
+    ids = [b["id"] for b in llamada.content if isinstance(b, dict) and b.get("type") == "tool_use"]
+    assert ids == ["t2"]
+    assert [c["id"] for c in llamada.tool_calls] == ["t2"]
+
+
+def test_los_pasos_incluyen_cada_llamada_y_recortan_el_resultado() -> None:
+    mensajes = [
+        HumanMessage("hola"),
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"name": "a", "args": {}, "id": "1"},
+                {"name": "b", "args": {"x": 1}, "id": "2"},
+            ],
+        ),
+        ToolMessage("x" * 5000, tool_call_id="1"),
+        ToolMessage("ok", tool_call_id="2"),
+    ]
+    pasos = pasos_del_turno(mensajes)
+    assert [p.herramienta for p in pasos] == ["a", "b"]
+    assert len(pasos[0].resultado) == LARGO_DEL_RESULTADO and pasos[1].resultado == "ok"
+
+
+def test_una_propuesta_cortada_por_un_siniestro_no_queda_esperando(
+    cliente_reservas: ClienteReservas, ahora: datetime
+) -> None:
+    modelo = ModeloFalso(
+        respuestas=[
+            llamar("proponer_cambio_devolucion", {"codigo": "R-1001", "nueva_fecha": dia(5)}),
+            llamar("informar_siniestro", {"hay_heridos": False}, id_="2"),
+        ]
+    )
+    grafo = armar(cliente_reservas, modelo, ahora)
+    respuesta = ejecutar_turno(grafo, "ana", "c1", "Quiero cambiar la fecha y choqué")
+    assert not respuesta.esperando_confirmacion

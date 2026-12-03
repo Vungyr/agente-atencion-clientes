@@ -45,7 +45,9 @@ def crear_app_de_produccion(config: Configuracion) -> FastAPI:
             httpx.Client(base_url=config.url_reservas, timeout=10) as http,
         ):
             memoria.setup()
-            herramientas = crear_herramientas(ClienteReservas(http))
+            cliente_reservas = ClienteReservas(http)
+            app.state.reservas = cliente_reservas
+            herramientas = crear_herramientas(cliente_reservas)
             app.state.grafo = construir_grafo(crear_modelo(config), herramientas, memoria, reloj)
             app.state.limitador = LimitadorRedis(redis.Redis.from_url(config.url_redis))
             yield

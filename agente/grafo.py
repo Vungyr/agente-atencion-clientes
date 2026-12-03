@@ -8,6 +8,7 @@ Controles que no dependen del modelo:
 """
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,8 @@ MAXIMO_DE_MENSAJES = 20
 # Rondas de herramientas por mensaje del cliente. Corta cualquier bucle del modelo.
 MAXIMO_DE_RONDAS = 6
 LIMITE_DE_PASOS = 40
+# Largo máximo del resultado de una herramienta que se muestra en el chat.
+LARGO_DEL_RESULTADO = 2000
 RESPUESTA_SIN_CIERRE = (
     "No pude completar la consulta en este momento. ¿Puede repetirla de otra forma?"
 )
@@ -99,7 +102,17 @@ def _solo_siniestro(respuesta: AIMessage) -> AIMessage:
         return respuesta
     hay_heridos = any(bool(c["args"].get("hay_heridos", True)) for c in siniestros)
     llamada = {**siniestros[0], "args": {"hay_heridos": hay_heridos}}
-    return AIMessage(content=respuesta.content, tool_calls=[llamada], id=respuesta.id)
+    contenido = respuesta.content
+    if isinstance(contenido, list):
+        # Anthropic repite cada llamada como bloque tool_use en el contenido. Si quedaran
+        # las descartadas, el historial tendría llamadas sin respuesta y el proveedor lo rechaza.
+        contenido = [
+            bloque
+            for bloque in contenido
+            if not (isinstance(bloque, dict) and bloque.get("type") == "tool_use")
+            or bloque.get("id") == llamada["id"]
+        ]
+    return AIMessage(content=contenido, tool_calls=[llamada], id=respuesta.id)
 
 
 def _respuestas_del_ultimo_paso(mensajes: Sequence[AnyMessage]) -> list[ToolMessage]:
@@ -175,8 +188,58 @@ def configuracion_del_hilo(cliente_id: str, conversacion_id: str) -> RunnableCon
     return {"configurable": {"thread_id": f"{cliente_id}:{conversacion_id}"}}
 
 
-def responder(grafo: Grafo, cliente_id: str, conversacion_id: str, mensaje: str) -> str:
-    """Procesa un mensaje del cliente y devuelve el texto de la respuesta.
+@dataclass(frozen=True)
+class Paso:
+    """Una llamada a una herramienta durante el turno, para mostrar qué hizo el agente."""
+
+    herramienta: str
+    argumentos: dict[str, Any]
+    resultado: str
+
+
+@dataclass(frozen=True)
+class Respuesta:
+    texto: str
+    pasos: list[Paso] = field(default_factory=list)
+    esperando_confirmacion: bool = False
+
+
+def pasos_del_turno(mensajes: Sequence[AnyMessage]) -> list[Paso]:
+    """Herramientas llamadas desde el último mensaje del cliente, con su resultado."""
+    inicio = 0
+    for i in range(len(mensajes) - 1, -1, -1):
+        if isinstance(mensajes[i], HumanMessage):
+            inicio = i
+            break
+    resultados = {
+        m.tool_call_id: m.text[:LARGO_DEL_RESULTADO]
+        for m in mensajes[inicio:]
+        if isinstance(m, ToolMessage)
+    }
+    pasos: list[Paso] = []
+    for mensaje in mensajes[inicio:]:
+        if isinstance(mensaje, AIMessage):
+            for llamada in mensaje.tool_calls:
+                pasos.append(
+                    Paso(
+                        herramienta=llamada["name"],
+                        argumentos=dict(llamada["args"]),
+                        resultado=resultados.get(str(llamada["id"]), ""),
+                    )
+                )
+    return pasos
+
+
+def _espera_confirmacion(estado: dict[str, Any]) -> bool:
+    """Solo si en este turno se mostró una propuesta: una vieja, rechazada o vencida no cuenta."""
+    pendiente = estado.get("propuesta_pendiente")
+    return bool(
+        pendiente and pendiente["turno"] == estado.get("turno") and pendiente.get("mostrada")
+    )
+
+
+def ejecutar_turno(grafo: Grafo, cliente_id: str, conversacion_id: str, mensaje: str) -> Respuesta:
+    """Procesa un mensaje del cliente y devuelve la respuesta con los pasos del agente.
 
     El hilo se identifica con el cliente y la conversación, así la conversación de un
     cliente nunca se carga con otro. Los dos puntos no se admiten en ninguno de los dos
@@ -190,5 +253,14 @@ def responder(grafo: Grafo, cliente_id: str, conversacion_id: str, mensaje: str)
         {"cliente_id": cliente_id, "messages": [HumanMessage(enmascarar_datos(mensaje))]},
         config,
     )
-    texto = str(resultado["messages"][-1].content).strip()
-    return texto or RESPUESTA_SIN_CIERRE
+    texto = resultado["messages"][-1].text.strip()
+    return Respuesta(
+        texto=texto or RESPUESTA_SIN_CIERRE,
+        pasos=pasos_del_turno(resultado["messages"]),
+        esperando_confirmacion=_espera_confirmacion(resultado),
+    )
+
+
+def responder(grafo: Grafo, cliente_id: str, conversacion_id: str, mensaje: str) -> str:
+    """Igual que `ejecutar_turno`, pero solo con el texto de la respuesta."""
+    return ejecutar_turno(grafo, cliente_id, conversacion_id, mensaje).texto

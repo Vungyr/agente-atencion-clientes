@@ -207,3 +207,10 @@ def test_el_env_example_tiene_todas_las_variables_que_se_leen() -> None:
         assert config.modelo == MODELO_POR_DEFECTO[proveedor]
         # RESERVAS_URL y REDIS_URL las fija docker-compose.yml, no el .env.
         assert entorno.leidas - {"RESERVAS_URL", "REDIS_URL"} <= set(ejemplo)
+
+
+@pytest.mark.parametrize("proveedor", ["openai", "anthropic"])
+def test_la_fabrica_no_envia_temperature(proveedor: str) -> None:
+    variable = VARIABLE_DE_CREDENCIAL["openai" if proveedor == "openai" else "anthropic"]
+    modelo = crear_modelo(cargar_configuracion({"LLM_PROVIDER": proveedor, variable: "clave"}))
+    assert getattr(modelo, "temperature", None) is None

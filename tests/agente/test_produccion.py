@@ -34,5 +34,9 @@ def test_la_app_de_produccion_arranca_con_redis() -> None:
     )
     with TestClient(crear_app_de_produccion(config)) as http:
         assert http.get("/salud").json() == {"estado": "ok"}
-        assert len(http.get("/api/clientes").json()) == 4
+        assert len(http.get("/api/cuentas-de-prueba").json()["cuentas"]) == 4
         assert http.app.state.grafo is not None  # type: ignore[attr-defined]
+        assert http.app.state.reservas is not None  # type: ignore[attr-defined]
+        # Con la API de reservas apagada, el panel de reservas avisa en vez de fallar.
+        http.post("/api/sesion", json={"usuario": "ana@ejemplo.com", "clave": "demo"})
+        assert http.get("/api/reservas").status_code == 503
