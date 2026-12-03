@@ -71,8 +71,8 @@ El agente solo aplica un cambio dentro de estos límites:
 
 | Caso | Qué hace el agente |
 |---|---|
-| Extender la devolución hasta 7 días | Propone el cambio y lo aplica si el cliente confirma |
-| Extender más de 7 días | No lo aplica e informa que lo debe resolver una persona del equipo |
+| Extender la devolución hasta 7 días más que la fecha original, sumando todos los cambios | Propone el cambio y lo aplica si el cliente confirma |
+| Extender más de 7 días sobre la fecha original | No lo aplica e informa que lo debe resolver una persona del equipo |
 | Adelantar la devolución sin que haya que devolver dinero | Propone el cambio y lo aplica si el cliente confirma |
 | Adelantar cuando lo ya pagado supera el nuevo total | No lo aplica e informa que lo debe resolver una persona del equipo |
 | Más de 3 cambios sobre la misma reserva en el mismo día | No aplica el cuarto e informa el límite |
@@ -178,4 +178,5 @@ Respuestas en castellano con datos que coinciden con los datos de prueba del cli
 | 2026-12-02 | Se permite adelantar la devolución con reducción proporcional del saldo; se agrega el criterio 10. |
 | 2026-12-02 | Se agregan los límites y casos sensibles revisados con el responsable; criterios 17 a 24. |
 | 2026-12-02 | Aprobada por el responsable (respuesta: "si") sobre la versión con 24 criterios. Las suposiciones tomadas quedan validadas con esa aprobación. |
+| 2026-12-02 | El tope de 7 días se mide contra la fecha de devolución original y suma todos los cambios, decisión del responsable tras la revisión de T007 a T010. |
 | 2026-12-02 | Correcciones del análisis de consistencia, aprobadas por el responsable: vencimiento de la propuesta a los 15 minutos, segunda reserva de Bruno, verificación manual de los criterios 16 y 21. |

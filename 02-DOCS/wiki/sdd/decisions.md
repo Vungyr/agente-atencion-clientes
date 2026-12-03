@@ -29,3 +29,5 @@ topic: sdd
 | 2026-12-02 | Se enmascaran números de tarjeta y de documento antes del modelo | Solo tarjetas, tarjetas y documentos, solo en el prompt | La spec pide no repetir ninguno de los dos |
 | 2026-12-02 | La propuesta de cambio vence a los 15 minutos | Sin vencimiento, 15 minutos | Evita confirmar un precio viejo |
 | 2026-12-02 | Los criterios 16 y 21 se verifican con el modelo real y desde la fase 3 con evaluaciones | Prueba con modelo simulado, verificación manual | Un modelo simulado no demuestra el criterio del modelo real |
+| 2026-12-02 | El tope de 7 días de extensión se mide contra la fecha de devolución original y suma todos los cambios | Por cambio, acumulado | Con 3 cambios por día, el tope por cambio permitía extender 21 días sin intervención de una persona |
+| 2026-12-02 | Confirmar una propuesta hecha sobre una fecha que ya cambió responde propuesta_desactualizada | Recalcular sobre la fecha nueva, rechazar | Evita aplicar un cambio calculado sobre datos viejos |

@@ -35,10 +35,10 @@ def test_el_esquema_rechaza_reservas_inconsistentes(base: BaseReservas) -> None:
     with pytest.raises(sqlite3.IntegrityError), base.transaccion() as con:
         con.execute(
             "INSERT INTO reservas VALUES "
-            "('R-X', 'nadie', 'E1', '2027-03-10', 'A', '2027-03-12', 'A', 10, 0)"
+            "('R-X', 'nadie', 'E1', '2027-03-10', 'A', '2027-03-12', 'A', '2027-03-12', 10, 0)"
         )
     with pytest.raises(sqlite3.IntegrityError), base.transaccion() as con:
         con.execute(
             "INSERT INTO reservas VALUES "
-            "('R-Y', 'ana', 'E1', '2027-03-10', 'A', '2027-03-10', 'A', 10, 0)"
+            "('R-Y', 'ana', 'E1', '2027-03-10', 'A', '2027-03-10', 'A', '2027-03-10', 10, 0)"
         )

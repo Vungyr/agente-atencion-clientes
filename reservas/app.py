@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from reservas.base import BaseReservas
+from reservas.cambios import PrecioCambiado, confirmar_cambio, proponer_cambio
 from reservas.datos import ZONA_HORARIA, crear_base_de_prueba
 from reservas.errores import (
     ErrorDeNegocio,
@@ -22,7 +23,7 @@ from reservas.errores import (
     reserva_no_encontrada,
     sin_disponibilidad,
 )
-from reservas.modelos import Categoria, EstadoReserva, Reserva
+from reservas.modelos import Categoria, EstadoReserva, Propuesta, Reserva
 from reservas.precios import calcular_cotizacion
 
 Reloj = Callable[[], datetime]
@@ -60,6 +61,36 @@ class CotizacionRespuesta(BaseModel):
     total: int
 
 
+class PedidoDeCambio(BaseModel):
+    nueva_devolucion: date
+
+
+class PropuestaRespuesta(BaseModel):
+    id: str
+    codigo: str
+    devolucion_actual: date
+    nueva_devolucion: date
+    total_actual: int
+    nuevo_total: int
+    diferencia: int
+    nuevo_saldo: int
+    vence: datetime
+
+
+def a_respuesta(propuesta: Propuesta) -> PropuestaRespuesta:
+    return PropuestaRespuesta(
+        id=propuesta.propuesta_id,
+        codigo=propuesta.codigo,
+        devolucion_actual=propuesta.devolucion_actual,
+        nueva_devolucion=propuesta.nueva_devolucion,
+        total_actual=propuesta.total_actual,
+        nuevo_total=propuesta.nuevo_total,
+        diferencia=propuesta.diferencia,
+        nuevo_saldo=propuesta.nuevo_saldo,
+        vence=propuesta.vence,
+    )
+
+
 def respuesta_de_error(codigo: str, mensaje: str, estado_http: int) -> JSONResponse:
     return JSONResponse(
         status_code=estado_http, content={"error": {"codigo": codigo, "mensaje": mensaje}}
@@ -86,6 +117,16 @@ def crear_app(base: BaseReservas | None = None, reloj: Reloj | None = None) -> F
     reloj_activo: Reloj = reloj or (lambda: datetime.now(ZONA_HORARIA))
     base_activa = base or crear_base_de_prueba(reloj_activo().date())
     app = FastAPI(title="API de reservas")
+
+    @app.exception_handler(PrecioCambiado)
+    async def manejar_precio_cambiado(_: Request, error: PrecioCambiado) -> JSONResponse:
+        return JSONResponse(
+            status_code=error.estado_http,
+            content={
+                "error": {"codigo": error.codigo, "mensaje": error.mensaje},
+                "propuesta": a_respuesta(error.propuesta).model_dump(mode="json"),
+            },
+        )
 
     @app.exception_handler(ErrorDeNegocio)
     async def manejar_error_de_negocio(_: Request, error: ErrorDeNegocio) -> JSONResponse:
@@ -173,6 +214,18 @@ def crear_app(base: BaseReservas | None = None, reloj: Reloj | None = None) -> F
             impuestos=c.impuestos,
             total=c.total,
         )
+
+    @app.post("/reservas/{codigo}/propuestas", status_code=201)
+    def proponer(codigo: str, pedido: PedidoDeCambio, cliente_id: Cliente) -> PropuestaRespuesta:
+        propuesta = proponer_cambio(
+            base_activa, cliente_id, codigo, pedido.nueva_devolucion, reloj_activo()
+        )
+        return a_respuesta(propuesta)
+
+    @app.post("/propuestas/{propuesta_id}/confirmacion")
+    def confirmar(propuesta_id: str, cliente_id: Cliente) -> DetalleReserva:
+        reserva = confirmar_cambio(base_activa, cliente_id, propuesta_id, reloj_activo())
+        return detalle(reserva, reloj_activo().date())
 
     app.state.base = base_activa
     app.state.reloj = reloj_activo

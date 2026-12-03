@@ -21,7 +21,7 @@ status: approved
 - **Modelo:** `LLM_PROVIDER` vale `openai` o `anthropic`; solo el módulo `agente/modelo.py` conoce al proveedor.
 - **Credenciales:** solo en `.env`. Nunca en registros, respuestas de error ni en el repositorio.
 - **Identidad:** el `cliente_id` sale de la sesión del chat. Ninguna herramienta lo recibe como argumento del modelo. Toda llamada a la API de reservas lleva el cliente en el encabezado `X-Cliente-Id`.
-- **Límites:** extensión máxima de 7 días; adelanto solo si lo pagado no supera el nuevo total; máximo 3 cambios aplicados por reserva por día; 20 mensajes por minuto por cliente; como máximo 20 mensajes del historial por llamada al modelo; la reserva conserva al menos 1 día de alquiler.
+- **Límites:** extensión máxima de 7 días sobre la fecha de devolución original, sumando todos los cambios; adelanto solo si lo pagado no supera el nuevo total; máximo 3 cambios aplicados por reserva por día; 20 mensajes por minuto por cliente; como máximo 20 mensajes del historial por llamada al modelo; la reserva conserva al menos 1 día de alquiler.
 - **Mensaje de siniestro:** texto fijo, con el número de emergencias 911 cuando hay heridos.
 - **Idioma:** el agente responde en castellano neutro.
 - **Errores de la API de reservas:** `{"error": {"codigo": "...", "mensaje": "..."}}` con el código HTTP correspondiente.

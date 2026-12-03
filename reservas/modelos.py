@@ -45,6 +45,13 @@ class Reserva:
     sucursal_devolucion: str
     total: int
     pagado: int
+    # Fecha de devolución con la que se hizo la reserva. El tope de extensión se mide
+    # contra esta fecha y no contra la vigente, así varios cambios no lo superan.
+    devolucion_original: date | None = None
+
+    @property
+    def tope_extension_desde(self) -> date:
+        return self.devolucion_original or self.devolucion
 
     @property
     def saldo(self) -> int:
