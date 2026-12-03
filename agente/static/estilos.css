@@ -83,7 +83,8 @@ code, pre, .codigo { font-family: var(--font-outlier); font-size: var(--text-sm)
 .tabla__nombre { font: 500 var(--text-md)/1.2 var(--font-display); }
 .tabla__usuario { font-family: var(--font-outlier); font-size: var(--text-sm); color: var(--color-ink-2); }
 .tabla__situacion { color: var(--color-ink-2); font-size: var(--text-sm); }
-.tabla__accion { text-align: right; }
+.tabla__accion { width: 1%; text-align: right; }
+.tabla__accion .tecla { width: 100%; }
 .tabla__cargando td, .tabla__error td { color: var(--color-muted); }
 
 /* ---------- consola ---------- */
@@ -196,7 +197,8 @@ code, pre, .codigo { font-family: var(--font-outlier); font-size: var(--text-sm)
   .tabla thead { display: none; }
   .tabla tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3xs) var(--space-sm); padding: var(--space-sm); border-bottom: var(--rule-hair) solid var(--color-rule); }
   .tabla td { padding: 0; border: 0; }
-  .tabla__accion { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+  .tabla__accion { width: auto; grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+  .tabla__accion .tecla { min-width: 9rem; }
   .consola { display: block; }
   .lateral { overflow: visible; padding: var(--space-md); border-right: 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
   .chat { padding: var(--space-md); }
