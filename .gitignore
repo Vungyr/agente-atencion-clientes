@@ -52,4 +52,15 @@
 
 # Credenciales y configuración local
 .env
+.env.*
+!.env.example
 .claude/settings.local.json
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
