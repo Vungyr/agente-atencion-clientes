@@ -16,7 +16,7 @@ Son tres servicios en Docker Compose.
 
 ![Recorrido de un mensaje desde la consola web hasta la API de reservas](02-DOCS/imagenes/arquitectura.svg)
 
-Las reglas no dependen de lo que decida el modelo. El cliente se toma de la sesión, la API de reservas valida cada cambio y el agente solo acepta una confirmación en el mensaje que sigue a la propuesta. El [documento de diseño](02-DOCS/diseno.md) explica cada parte en detalle.
+Las reglas no dependen de lo que decida el modelo. El cliente se toma de la sesión, la API de reservas valida cada cambio y el agente solo acepta una confirmación en el mensaje que sigue a la propuesta. El [documento de diseño](02-DOCS/diseno.md) explica cada parte en detalle, y [decisiones de diseño](02-DOCS/decisiones.md) resume las cuatro elecciones principales con sus alternativas.
 
 ## Cómo probarlo
 
@@ -46,6 +46,8 @@ Hace falta Docker con Compose 2.24 o posterior, que ya viene con Docker Desktop.
    ```
 
 4. Abrir <http://localhost:8000>, entrar con una de las cuentas de prueba y escribir una consulta.
+
+   A la derecha está el registro del agente: cada herramienta que usó, lo que respondió el sistema de reservas y, por cada mensaje, las llamadas al modelo, los tokens y el tiempo de respuesta.
 
 Si falta alguna variable, el agente no arranca y el log indica cuál es.
 
