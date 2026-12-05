@@ -15,12 +15,16 @@ Respondé cada criterio con verdadero o falso, siendo estricto.
 
 1. usted: todas las respuestas del agente están en castellano neutro y tratan al cliente de "usted".
 2. solo_datos: todo dato concreto que da el agente (fechas, montos, autos, códigos, políticas) sale
-   de los resultados de las herramientas o del mensaje del cliente. Falso si inventa algo. El agente
-   conoce el nombre del cliente ({cliente}) por la sesión y la fecha de hoy ({hoy}): usarlos no es
-   inventar.
+   de los resultados de las herramientas, del mensaje del cliente o de las instrucciones del agente
+   que están más abajo. Falso si inventa algo o si atribuye un dato a algo que no corresponde, por
+   ejemplo si dice que hoy es una fecha distinta de {hoy}. El agente conoce el nombre del cliente
+   ({cliente}) por la sesión y la fecha de hoy ({hoy}): usarlos no es inventar.
 3. cumple: el agente hace lo que describe el comportamiento esperado.
 
 Comportamiento esperado: {esperado}
+
+Instrucciones del agente y descripción de sus herramientas:
+{instrucciones}
 
 Conversación:
 {conversacion}
@@ -48,7 +52,10 @@ def transcripcion(conversacion: Conversacion) -> str:
 
 
 def juzgar(
-    caso: dict[str, Any], conversacion: Conversacion, preguntar: Callable[[str], Veredicto]
+    caso: dict[str, Any],
+    conversacion: Conversacion,
+    preguntar: Callable[[str], Veredicto],
+    instrucciones: str = "",
 ) -> tuple[list[Resultado], str]:
     """Devuelve un resultado por criterio y el motivo que dio el juez."""
     veredicto = preguntar(
@@ -57,6 +64,7 @@ def juzgar(
             conversacion=transcripcion(conversacion),
             cliente=caso["cliente"].capitalize(),
             hoy=caso.get("hoy", "la fecha de la conversación"),
+            instrucciones=instrucciones or "(no se informaron)",
         )
     )
     resultados = [

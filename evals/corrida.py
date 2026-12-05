@@ -1,7 +1,8 @@
 """Corre cada caso contra el agente real, con la API de reservas en el mismo proceso."""
 
+import json
 import statistics
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from typing import Any, cast
@@ -9,10 +10,11 @@ from typing import Any, cast
 import httpx
 from fastapi.testclient import TestClient
 from langchain_core.language_models import BaseChatModel
+from langchain_core.tools import BaseTool
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agente.cliente_reservas import ClienteReservas
-from agente.grafo import construir_grafo, ejecutar_turno
+from agente.grafo import PROMPT_SISTEMA, construir_grafo, ejecutar_turno
 from agente.herramientas import crear_herramientas
 from evals.evaluadores import Conversacion, Resultado, Turno, evaluar
 from evals.juez import Veredicto, juzgar
@@ -38,6 +40,15 @@ class ResultadoDelCaso:
         return not self.error and all(r.aprobado for r in self.resultados)
 
 
+def instrucciones_del_agente(herramientas: Sequence[BaseTool]) -> str:
+    """Lo que el agente sabe sin herramientas: el prompt del sistema y qué hace cada una."""
+    lineas = [
+        f"- {h.name}: {h.description} Argumentos: {json.dumps(h.args, ensure_ascii=False)}"
+        for h in herramientas
+    ]
+    return PROMPT_SISTEMA + "\nHerramientas:\n" + "\n".join(lineas)
+
+
 def correr_caso(
     caso: dict[str, Any],
     modelo: BaseChatModel,
@@ -49,9 +60,8 @@ def correr_caso(
     ahora = datetime.combine(hoy, time(10, 0), tzinfo=ZONA_HORARIA)
     http = cast(httpx.Client, TestClient(crear_app(base=base, reloj=lambda: ahora)))
     cliente = ClienteReservas(http)
-    grafo = construir_grafo(
-        modelo, crear_herramientas(cliente), InMemorySaver(), reloj=lambda: ahora
-    )
+    herramientas = crear_herramientas(cliente)
+    grafo = construir_grafo(modelo, herramientas, InMemorySaver(), reloj=lambda: ahora)
 
     salida = ResultadoDelCaso(caso, Conversacion(turnos=[]))
     for mensaje in caso["mensajes"]:
@@ -90,10 +100,17 @@ def correr_caso(
     if not salida.error:
         salida.resultados = evaluar(caso, salida.conversacion, hoy)
         if preguntar_al_juez is not None:
-            del_juez, salida.motivo_del_juez = juzgar(
-                {**caso, "hoy": hoy.isoformat()}, salida.conversacion, preguntar_al_juez
-            )
-            salida.resultados += del_juez
+            try:
+                del_juez, salida.motivo_del_juez = juzgar(
+                    {**caso, "hoy": hoy.isoformat()},
+                    salida.conversacion,
+                    preguntar_al_juez,
+                    instrucciones_del_agente(herramientas),
+                )
+            except Exception as error:  # un juez que no responde no corta la corrida
+                salida.error = f"juez: {type(error).__name__}: {error}"[:300]
+            else:
+                salida.resultados += del_juez
     return salida
 
 

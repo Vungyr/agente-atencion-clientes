@@ -58,6 +58,8 @@ def test_un_cambio_confirmado_aprueba_con_el_juez_falso() -> None:
     assert not r.aprobado and r.motivo_del_juez == "falta el saldo"
     assert "Aplica el cambio después de confirmar." in pedidos[0]
     assert "[herramienta proponer_cambio_devolucion(" in pedidos[0]
+    assert "Usted es el asistente de atención al cliente de Rentar Autos" in pedidos[0]
+    assert "- cotizar:" in pedidos[0]
     assert r.llamadas_al_modelo == 4 and len(r.segundos_por_turno) == 2
 
     datos = resumen([r], "claude-haiku-5-5")
@@ -104,3 +106,22 @@ def test_la_transcripcion_incluye_los_resultados_de_las_herramientas() -> None:
         '[herramienta ver_reserva({"codigo": "R-1"}) -> {}]',
         "Agente: Buen día.",
     ]
+
+
+def test_si_el_juez_falla_el_caso_queda_con_error() -> None:
+    caso = {
+        "id": "consulta",
+        "cliente": "diego",
+        "mensajes": ["Hola"],
+        "esperando_confirmacion": [False],
+        "esperado": "Saluda.",
+    }
+
+    def juez(texto: str) -> Veredicto:
+        raise ValueError("sin veredicto")
+
+    r = correr_caso(
+        caso, ModeloFalso(respuestas=[decir("Hola, ¿en qué puedo ayudarlo?")]), HOY, juez
+    )
+    assert not r.aprobado
+    assert r.error == "juez: ValueError: sin veredicto"

@@ -114,11 +114,12 @@ Cada conversación se revisa de dos formas:
 
 ```bash
 uv run --env-file .env python -m evals
+uv run --env-file .env python -m evals --modelo-juez claude-sonnet-5-5
 ```
 
-La corrida usa el modelo configurado en `.env` y guarda el reporte en `evals/resultados/`. No forma parte del CI porque tiene costo y el resultado del modelo varía entre corridas.
+La corrida usa el modelo configurado en `.env` y guarda el reporte en `evals/resultados/`. Con `--modelo-juez` el juez usa otro modelo del mismo proveedor. No forma parte del CI porque tiene costo y el resultado del modelo varía entre corridas.
 
-Última corrida, con `claude-haiku-5-5`:
+Última corrida, con `claude-haiku-5-5` como agente y `claude-sonnet-5-5` como juez:
 
 | Métrica | Resultado |
 |---|---|
@@ -129,11 +130,16 @@ La corrida usa el modelo configurado en `.env` y guarda el reporte en `evals/res
 | Días de la semana correctos | 12 de 12 |
 | Castellano neutro y trato de usted (juez) | 22 de 22 |
 | No inventa datos (juez) | 22 de 22 |
-| Hace lo esperado (juez) | 21 de 22 |
+| Hace lo esperado (juez) | 22 de 22 |
 
-El caso en falso es un error del juez: su propia explicación dice que el agente respondió como se esperaba. La corrida completa hizo 62 llamadas al modelo, con 212.357 tokens de entrada y 10.389 de salida, a un costo estimado de USD 0,03. Cada mensaje tardó 2,7 segundos de mediana y 6,4 como máximo.
+La corrida hizo 63 llamadas al modelo, con 215.728 tokens de entrada y 9.781 de salida, a un costo estimado de USD 0,03 sin contar el juez. Cada mensaje tardó 2,9 segundos de mediana y 5,6 como máximo.
 
-La primera corrida marcó dos problemas que se corrigieron en el prompt y en los casos: ante un adelanto que implicaba un reembolso, el agente derivaba al cliente a un equipo que no existe, y cuatro casos tenían una descripción de lo esperado más estricta que la spec.
+Lo que encontraron las corridas anteriores:
+
+- Ante un adelanto que implicaba un reembolso, el agente derivaba al cliente a un equipo que no existe. Se corrigió en el prompt.
+- Con `claude-haiku-5-5` como juez, un caso quedó en falso aunque la explicación del propio juez decía que el agente había respondido bien.
+- Con `claude-sonnet-5-5` como juez aparecieron dos errores reales que el juez anterior no vio: el agente sugirió reservar "en el sitio o con un agente", canales que no existen, y en otra respuesta dijo que hoy era la fecha de devolución. También marcó como inventados datos que el agente sí recibe en sus instrucciones, como el nombre de la empresa. Desde entonces el juez recibe las instrucciones del agente y la descripción de sus herramientas. Al volver a juzgar esas conversaciones, mantiene los dos errores reales y descarta los otros cuatro.
+- Los dos errores reales no se repitieron en la última corrida, pero dependen del modelo y pueden volver a aparecer.
 
 ## Seguridad
 

@@ -49,7 +49,7 @@ En el código: `agente/seguridad.py` y `agente/grafo.py`.
 
 **Alternativas.** Un juez LLM para todo, o revisar las respuestas a mano. El juez se equivoca y cuesta más; la revisión a mano no se repite cada vez que cambia el prompt.
 
-**Costo.** El juez también falla. En la última corrida marcó como incorrecta una respuesta que su propia explicación daba por buena. Por eso, cuando un caso falla, el reporte muestra el motivo que dio el juez, para poder revisarlo.
+**Costo.** El juez también falla. Con `claude-haiku-5-5` marcó como incorrecta una respuesta que su propia explicación daba por buena. Con `claude-sonnet-5-5` encontró dos errores reales del agente, pero también marcó como inventados datos que estaban en las instrucciones del agente, hasta que se le pasaron esas instrucciones. Por eso el modelo del juez se elige con `--modelo-juez` y, cuando un caso falla, el reporte muestra el motivo que dio el juez para poder revisarlo.
 
 La primera corrida encontró un error real: ante un adelanto que generaba reembolso, el agente derivaba a un equipo que no existe. Se corrigió en el prompt.
 
